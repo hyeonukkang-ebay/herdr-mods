@@ -20,7 +20,7 @@ export class SettingsPanel {
     this.url = input("http://<vdi-host>:8082/mcp"); this.token = input("paste a new token (stays hidden)"); this.token.set_masked(true);
     this.win = input("D:\\  (where the sandbox root is on the VDI)"); this.poll = input("5"); this.base = input("origin/master"); this.manual = input("or type a folder path, e.g. Qoo10DevJP/Front");
     this.manual.on("submit", (_e, cx) => this.addManual(cx));
-    this.roots = []; this.picker = null; this.test = null; this.status = null; this.tokenCmd = null; this.tokenState = "unknown"; this.loaded = false; this.adding = false;
+    this.roots = []; this.picker = null; this.test = null; this.status = null; this.tokenCmd = null; this.tokenState = "unknown"; this.loaded = false; this.adding = false; this.editing = null;   // editing: the folder whose path is being changed
     this.auth = "unknown"; this.expiry = null; this.changing = false;   // auth: unknown | checking | valid | rejected | unreachable | missing
   }
 
@@ -31,7 +31,7 @@ export class SettingsPanel {
     const c = this.tree.cfg ?? {};
     this.url.set_value(c.urlFromEnv ? "" : (c.url ?? "")); this.token.set_value("");
     this.win.set_value(c.winRoot ?? ""); this.poll.set_value(c.pollSeconds && c.pollSeconds !== 5 ? String(c.pollSeconds) : ""); this.base.set_value(c.baseRef && c.baseRef !== "origin/master" ? c.baseRef : "");
-    this.roots = [...(c.roots ?? [])]; this.tokenCmd = c.tokenCmd; this.picker = null; this.test = null; this.status = null;
+    this.roots = [...(c.roots ?? [])]; this.editing = null; this.tokenCmd = c.tokenCmd; this.picker = null; this.test = null; this.status = null;
     this.tokenState = (c.missing ?? []).some((m) => m.startsWith("token")) ? "missing" : "stored";
     this.auth = this.tokenState === "missing" ? "missing" : "unknown"; this.expiry = null; this.changing = false;
     this.tree.settingsOpen = true; cx.notify();
@@ -96,7 +96,14 @@ export class SettingsPanel {
     if (!p) return void (this.manual.value().trim() && (this.status = { kind: "error", text: "Not a folder path inside the VDI sandbox." }, cx.notify()));
     this.adding = true;
     bg(cx, async () => {
-      try { await this.client().listDirectory(p); this.addRoot(p); if (cleanRoots([this.manual.value()])[0] === p) this.manual.set_value(""); }
+      try {
+        await this.client().listDirectory(p);
+        const at = this.editing === null ? -1 : this.roots.indexOf(this.editing);
+        if (at < 0) this.addRoot(p);
+        else if (p !== this.editing && this.roots.includes(p)) this.status = { kind: "error", text: `${p} is already a tab.` };
+        else { this.roots[at] = p; this.status = { kind: "ok", text: `Changed to ${p}. Press Save to apply.` }; this.editing = null; }
+        if (this.editing === null && cleanRoots([this.manual.value()])[0] === p) this.manual.set_value("");
+      }
       catch (e) { this.status = { kind: "error", text: `${p}: ${msg(e)}` }; }
       finally { this.adding = false; }
     });
@@ -109,6 +116,8 @@ export class SettingsPanel {
       catch (e) { pk.error = msg(e); }
     });
   }
+
+  edit(i, cx) { this.editing = this.roots[i]; this.manual.set_value(this.roots[i]); this.picker = null; this.status = { kind: "ok", text: `Edit the path below, then press Replace (${this.roots[i]}).` }; cx.notify(); }
 
   move(i, d, cx) { const j = i + d; if (j < 0 || j >= this.roots.length) return; [this.roots[i], this.roots[j]] = [this.roots[j], this.roots[i]]; cx.notify(); }
 
@@ -160,7 +169,8 @@ export class SettingsPanel {
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(p))
       .child(button(`vs-u-${i}`, "▲", t, (_e, cx) => this.move(i, -1, cx), "Move left"))
       .child(button(`vs-d-${i}`, "▼", t, (_e, cx) => this.move(i, 1, cx), "Move right"))
-      .child(button(`vs-x-${i}`, "✕", t, (_e, cx) => { this.roots.splice(i, 1); cx.notify(); }, "Remove this tab")));
+      .child(button(`vs-ed-${i}`, "✎", t, (_e, cx) => this.edit(i, cx), "Change this folder's path"))
+      .child(button(`vs-x-${i}`, "✕", t, (_e, cx) => { if (this.editing === p) { this.editing = null; this.manual.set_value(""); } this.roots.splice(i, 1); cx.notify(); }, "Remove this tab")));
 
     const pk = this.picker;
     const picker = pk && v_flex().flex_none().gap(4).p(8).rounded(6).border_1().border_color(t.border)
@@ -198,7 +208,8 @@ export class SettingsPanel {
       .child(title("FOLDERS (one tab each)"))
       .children(roots)
       .when(!this.roots.length, () => note("No folder yet."))
-      .child(row().child(box(this.manual)).child(button("vs-add", "Add", t, (_e, cx) => this.addManual(cx), "Checks the path on the server, then adds it")).child(button("vs-browse", "Browse…", t, (_e, cx) => this.browse("", cx), "Pick from the folders on the server")))
+      .child(row().child(box(this.manual)).child(button("vs-add", this.editing === null ? "Add" : "Replace", t, (_e, cx) => this.addManual(cx), "Checks the path on the server, then " + (this.editing === null ? "adds it" : `replaces ${this.editing}`)))
+        .when(this.editing !== null, (el) => el.child(button("vs-ecancel", "Cancel", t, (_e, cx) => { this.editing = null; this.manual.set_value(""); this.status = null; cx.notify(); }))).child(button("vs-browse", "Browse…", t, (_e, cx) => this.browse("", cx), "Pick from the folders on the server")))
       .when(Boolean(picker), () => picker)
       .child(title("BEHAVIOUR"))
       .child(row().child(label("Poll seconds")).child(box(this.poll)).child(label("Compare with")).child(box(this.base)))

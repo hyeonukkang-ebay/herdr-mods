@@ -3,6 +3,7 @@
 Newest first. Write the next release's notes under the Unreleased heading below; `scripts/release.sh` turns it into the version.
 
 ## Unreleased
+- Settings: ✎ changes the path of an existing folder in place (checked against the server; keeps its tab position).
 
 ## 0.3.0 (2026-12-08)
 - Settings screen (sliders icon): server URL with connection test, token (hidden field, stored in the macOS Keychain without ever being on a command line), folders (browse the server or type a path; any sub-folder works), poll seconds, compare branch. First use opens it by itself.

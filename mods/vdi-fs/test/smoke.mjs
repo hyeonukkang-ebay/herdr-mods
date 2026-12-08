@@ -182,6 +182,12 @@ tp.settings.auth = "valid"; tp.settings.changing = true; tp.render(cx); tp.setti
 const keep = tp.client; tp.client = null; tp.settings.close(cx); assert.equal(tp.settingsOpen, true, "cannot leave Settings while there is no working client"); tp.client = keep; tp.settings.close(cx); assert.equal(tp.settingsOpen, false);
 tp.key({ key: "down", modifiers: {} }, cx);
 
+// editing a folder path in Settings keeps its place
+tp.settings.open(cx); tp.settings.client = () => ({ listDirectory: async () => [] }); tp.settings.roots = ["A", "B/Sub", "C"]; tp.settings.edit(1, cx); assert.equal(tp.settings.manual.value(), "B/Sub"); tp.render(cx);
+tp.settings.manual.set_value("B/Other"); tp.settings.addManual(cx); await new Promise((r) => setTimeout(r, 10));
+assert.deepEqual(tp.settings.roots, ["A", "B/Other", "C"]); assert.equal(tp.settings.editing, null);
+tp.settings.edit(0, cx); tp.settings.manual.set_value("C"); tp.settings.addManual(cx); await new Promise((r) => setTimeout(r, 10));
+assert.deepEqual(tp.settings.roots, ["A", "B/Other", "C"], "a path that is already a tab is refused"); assert.match(tp.settings.status.text, /already/); tp.settings.editing = null; tp.settings.manual.set_value(""); delete tp.settings.client; tp.settings.close(cx);
 // Windows path button (viewer) and the connection bar (tree)
 p = await viewer(view({ winRoot: "D:\\" })); p.render(cx); p.copy(winPath(p.winRoot, p.full()), "Windows path", cx);
 assert.equal(cx.clip.at(-1), "D:\\" + p.full().replace(/\//g, "\\"), "Windows path is copied");
