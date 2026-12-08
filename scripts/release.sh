@@ -16,6 +16,6 @@ git diff --stat
 if [ "$yes" != "-y" ]; then read -r -p "Commit, tag $mod-v$new and push? [y/N] " a; [[ $a == [yY]* ]] || { git checkout -- .; echo "cancelled, files restored"; exit 1; }; fi
 git add "mods/$mod"
 git commit -m "release($mod): v$new" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
-git tag "$mod-v$new"
+git tag -a "$mod-v$new" -m "$mod v$new"
 git push origin main "$mod-v$new"
 echo "released $mod $new"
