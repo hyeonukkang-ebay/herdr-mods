@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { writeFile, mkdtemp, mkdir, readdir } from "node:fs/promises";
 import { tmpdir, platform } from "node:os";
 import { join } from "node:path";
-import { storeToken, keychainCmd, TOKEN_RE } from "../token.js";
+import { storeToken, keychainCmd, tokenExpiry, TOKEN_RE } from "../token.js";
 
 const run = promisify(execFile);
 const SECRET = "tok.AB-12_cd/ef+gh==";
@@ -46,4 +46,32 @@ test("macOS: a failing Keychain call is reported and still cleans up", { skip: p
   const home = await mkdtemp(join(tmpdir(), "vfs-tok-"));
   await assert.rejects(storeToken({ exec, writeTextFile, home, token: "abc", service: "two words" }), /Keychain refused/);
   assert.deepEqual(await readdir(home), []);
+});
+
+test("verify sees the NEW token through a command, and a refusal leaves the Keychain and the disk untouched", { skip: platform() !== "darwin" || process.env.SKIP_KEYCHAIN_TESTS }, async () => {
+  const service = `herdr-vdi-fs-test-v${process.pid}`, home = await mkdtemp(join(tmpdir(), "vfs-tok-")), user = (await run("id", ["-un"])).stdout.trim();
+  const stored = () => run("security", ["find-generic-password", "-s", service, "-a", user, "-w"]).then((r) => r.stdout.trim(), () => null);
+  try {
+    let seen = null;
+    await assert.rejects(storeToken({ exec, writeTextFile, home, token: "new.value-1", service, verify: async (cmd) => { seen = (await run("zsh", ["-c", cmd])).stdout; throw new Error("The server rejected this token, so nothing was changed."); } }), /rejected/);
+    assert.equal(seen, "new.value-1", "the command prints the new token");
+    assert.equal(await stored(), null, "nothing stored after a refusal");
+    assert.deepEqual(await readdir(home), [], "token file and folder removed");
+    await storeToken({ exec, writeTextFile, home, token: "good.value-2", service, verify: async () => {} });
+    assert.equal(await stored(), "good.value-2");
+    await assert.rejects(storeToken({ exec, writeTextFile, home, token: "bad.value-3", service, verify: async () => { throw new Error("no"); } }));
+    assert.equal(await stored(), "good.value-2", "the working token is kept");
+    assert.deepEqual(await readdir(home), []);
+  } finally { await run("security", ["delete-generic-password", "-s", service, "-a", user]).catch(() => {}); }
+});
+
+test("tokenExpiry reads exp from a JWT inside a shell; anything else gives null", async () => {
+  const b64u = (o) => Buffer.from(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url");
+  const payload = b64u('{"a":"~~~???>>>","exp":4102444800}');
+  assert.match(payload, /[-_]/, "fixture uses url-safe characters");
+  const jwt = (p) => `${b64u({ alg: "HS256" })}.${p}.sig`;
+  assert.equal(await tokenExpiry(exec, `printf %s ${jwt(payload)}`), 4102444800);
+  assert.equal(await tokenExpiry(exec, `printf %s ${jwt(b64u({ sub: "x" }))}`), null, "no exp");
+  assert.equal(await tokenExpiry(exec, "printf %s not-a-jwt"), null);
+  assert.equal(await tokenExpiry(exec, "false"), null);
 });

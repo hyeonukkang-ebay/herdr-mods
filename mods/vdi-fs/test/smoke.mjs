@@ -177,6 +177,8 @@ tp.settings.save(cx); await new Promise((r) => setTimeout(r, 10)); assert.equal(
 tp.settings.hide(cx); tp.settings.open(cx); assert.equal(tp.settings.url.value(), "http://other/mcp", "hiding keeps the draft"); tp.settings.close(cx); tp.settings.open(cx); assert.notEqual(tp.settings.url.value(), "http://other/mcp", "Close drops it");
 tp.settings.token.set_value("abc"); tp.cfg = { ...tp.cfg, hasTokenCommand: true, tokenCmd: "op read x" }; tp.settings.saveToken(cx); await new Promise((r) => setTimeout(r, 10));
 assert.match(tp.settings.status.text, /own tokenCommand/, "a custom tokenCommand is not replaced"); tp.settings.token.set_value("");
+for (const auth of ["checking", "valid", "rejected", "unreachable", "missing", "unknown"]) { tp.settings.auth = auth; tp.settings.expiry = auth === "valid" ? Math.floor(Date.now() / 1000) + 5 * 864e5 : null; tp.settings.changing = false; tp.render(cx); }
+tp.settings.auth = "valid"; tp.settings.changing = true; tp.render(cx); tp.settings.expiry = Math.floor(Date.now() / 1000) - 864e5; tp.render(cx); tp.settings.changing = false; tp.settings.auth = "unknown";
 const keep = tp.client; tp.client = null; tp.settings.close(cx); assert.equal(tp.settingsOpen, true, "cannot leave Settings while there is no working client"); tp.client = keep; tp.settings.close(cx); assert.equal(tp.settingsOpen, false);
 tp.key({ key: "down", modifiers: {} }, cx);
 

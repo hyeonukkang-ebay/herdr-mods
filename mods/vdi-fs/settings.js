@@ -6,7 +6,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, readTextFile, writeTextFile, appHome } from "herdr";
 import { createClient } from "./client.js";
 import { saveConfig, cleanRoots, validRef } from "./config.js";
-import { storeToken, keychainCmd, SERVICE } from "./token.js";
+import { storeToken, keychainCmd, tokenExpiry, SERVICE } from "./token.js";
 import { rootLabels } from "./lib.js";
 import { bg, msg, button } from "./ui.js";
 
@@ -21,6 +21,7 @@ export class SettingsPanel {
     this.poll = input("5"); this.base = input("origin/master"); this.manual = input("or type a folder path, e.g. Qoo10DevJP/Front");
     this.manual.on("submit", (_e, cx) => this.addManual(cx));
     this.roots = []; this.picker = null; this.test = null; this.status = null; this.tokenCmd = null; this.tokenState = "unknown"; this.loaded = false; this.adding = false;
+    this.auth = "unknown"; this.expiry = null; this.changing = false;   // auth: unknown | checking | valid | rejected | unreachable | missing
   }
 
   /** Loads the form from the current settings. */
@@ -32,7 +33,9 @@ export class SettingsPanel {
     this.poll.set_value(c.pollSeconds && c.pollSeconds !== 5 ? String(c.pollSeconds) : ""); this.base.set_value(c.baseRef && c.baseRef !== "origin/master" ? c.baseRef : "");
     this.roots = [...(c.roots ?? [])]; this.tokenCmd = c.tokenCmd; this.picker = null; this.test = null; this.status = null;
     this.tokenState = (c.missing ?? []).some((m) => m.startsWith("token")) ? "missing" : "stored";
+    this.auth = this.tokenState === "missing" ? "missing" : "unknown"; this.expiry = null; this.changing = false;
     this.tree.settingsOpen = true; cx.notify();
+    if (this.tokenState !== "missing" && (this.url.value().trim() || c.url)) bg(cx, (cx) => this.testConnection(cx));   // is the stored token still good?
   }
 
   client() { return createClient({ exec, url: this.url.value().trim() || this.tree.cfg?.url || "", tokenCmd: this.tokenCmd ?? this.tree.cfg?.tokenCmd }); }
@@ -40,27 +43,42 @@ export class SettingsPanel {
   async storeToken() {
     const c = this.tree.cfg ?? {};
     if (c.hasTokenCommand && !String(c.tokenCmd).startsWith(`security find-generic-password -s ${SERVICE}`)) throw new Error("vdi-fs.json has its own tokenCommand, so the token comes from there. Remove that key to store a token here.");
-    const user = await storeToken({ exec, writeTextFile, home: appHome(), token: this.token.value() }), cmd = keychainCmd(user);
+    let unverified = false;
+    const verify = async (tokenCmd) => {   // ask the server about the NEW token before anything is replaced
+      try { await createClient({ exec, url: this.url.value().trim() || c.url || "", tokenCmd }).listDirectory("."); }
+      catch (e) {
+        if (/HTTP 40[13]/.test(String(e?.message))) throw new Error("The server rejected this token, so nothing was changed.");
+        if (this.auth === "valid") throw new Error(`The new token could not be checked (${msg(e)}). The stored token works, so it was kept.`);
+        unverified = true;   // no working token to protect and no connection to ask: store it, say so
+      }
+    };
+    const user = await storeToken({ exec, writeTextFile, home: appHome(), token: this.token.value(), verify }), cmd = keychainCmd(user);
     if (!c.hasTokenCommand) await saveConfig({ readTextFile, writeTextFile, appHome }, { tokenCommand: cmd });   // kept at once, not only on Save
     Object.assign(c, { tokenCmd: cmd, hasTokenCommand: true, missing: (c.missing ?? []).filter((m) => !m.startsWith("token")) });
-    this.token.set_value(""); this.tokenCmd = cmd; this.tokenState = "stored";
+    this.token.set_value(""); this.tokenCmd = cmd; this.tokenState = "stored"; this.changing = false; this.auth = unverified ? "unknown" : "valid"; this.expiry = null;
+    return unverified;
   }
 
   saveToken(cx) {
     bg(cx, async (cx) => {
       this.status = { kind: "busy", text: "Saving the token…" }; cx.notify();
-      try { await this.storeToken(); this.status = { kind: "ok", text: "Token saved in the Keychain." }; await this.testConnection(cx); }
+      try { const unverified = await this.storeToken(); this.status = { kind: "ok", text: unverified ? "Token saved in the Keychain, but the server could not be reached to check it." : "The server accepted the new token; it is saved in the Keychain." }; await this.testConnection(cx); }
       catch (e) { this.status = { kind: "error", text: msg(e) }; }
     });
   }
 
   async testConnection(cx) {
     if (this.token.value().trim()) { this.test = { kind: "error", text: "Press Save token first: the test uses the stored token." }; return void cx.notify(); }
-    this.test = { kind: "busy", text: "Connecting…" }; cx.notify();
+    this.test = { kind: "busy", text: "Connecting…" }; this.auth = "checking"; cx.notify();
     try {
       const top = (await this.client().listDirectory(".")).filter((e) => e.dir && !SKIP.has(e.name));
       this.test = { kind: "ok", text: `Connected · ${top.length} top-level folder${top.length === 1 ? "" : "s"}: ${top.map((e) => e.name).join(", ")}` };
-    } catch (e) { this.test = { kind: "error", text: msg(e) }; }
+      this.auth = "valid"; cx.notify();
+      this.expiry = await tokenExpiry(exec, this.tokenCmd ?? this.tree.cfg?.tokenCmd);
+    } catch (e) {
+      const m = String(e?.message ?? e);
+      this.test = { kind: "error", text: msg(e) }; this.auth = /HTTP 40[13]/.test(m) ? "rejected" : /curl failed|timed out|did not answer/i.test(m) ? "unreachable" : "unknown"; this.expiry = null;
+    }
   }
 
   // ---- folders ----------------------------------------------------------------------------------
@@ -122,7 +140,7 @@ export class SettingsPanel {
     if (!this.tree.client) { this.status = { kind: "error", text: "Fill in the server, the token and at least one folder first." }; return void cx.notify(); }
     this.tree.settingsOpen = false; cx.notify();
   }
-  close(cx) { if (this.tree.client) this.loaded = false; this.hide(cx); }
+  close(cx) { if (this.tree.client) { this.loaded = false; this.changing = false; } this.hide(cx); }
 
   // ---- drawing ----------------------------------------------------------------------------------
 
@@ -155,13 +173,26 @@ export class SettingsPanel {
           h_flex().id(`vs-e-${i}`).h(26).flex_none().px(6).items_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover)).text_size(12).text_color(t.foreground)
             .on_click((_e, cx) => this.browse(pk.path ? `${pk.path}/${e.name}` : e.name, cx)).child(`▸ ${e.name}`))));
 
-    const tokenLine = this.tokenState === "stored" ? "A token is stored." : this.tokenState === "missing" ? "No token yet." : "";
+    // a token the server accepts is shown as fine and sits behind "Change token…"; anything else shows the field at once
+    const days = this.expiry ? Math.floor((this.expiry * 1000 - Date.now()) / 864e5) : null;
+    const expiryText = this.expiry ? ` · ${days < 0 ? `expired ${-days} day${days === -1 ? "" : "s"} ago` : `expires ${new Date(this.expiry * 1000).toLocaleDateString("sv-SE")} (in ${days} day${days === 1 ? "" : "s"})`}` : "";
+    const authLine = { checking: ["Checking the stored token…", t.dim], valid: [`✓ The server accepts the stored token${expiryText}`, this.expiry && days < 14 ? t.ansi3 : t.ansi2],
+      rejected: ["✗ The server rejects the stored token. Enter a new one.", t.ansi1], unreachable: ["? Cannot reach the server, so the stored token is not checked (VPN?).", t.ansi3],
+      missing: ["No token stored yet.", t.ansi3], unknown: ["A token is stored; not checked yet (press Test connection).", t.dim] }[this.auth];
+    const lockedIn = this.auth === "valid" && !this.changing;
+    const tokenRows = v_flex().flex_none().gap(6)
+      .child(row().child(label("Token"))
+        .child(lockedIn ? div().flex_1().min_w(0).truncate().text_size(12).text_color(authLine[1]).child(authLine[0]) : box(this.token))
+        .child(lockedIn ? button("vs-chg", "Change token…", t, (_e, cx) => { this.changing = true; cx.notify(); }, "The current token works. Only change it if you were given a new one.")
+          : button("vs-tok", "Save token", t, (_e, cx) => this.saveToken(cx), "Checks the new token with the server first, then stores it in the macOS Keychain")))
+      .when(!lockedIn, () => note(authLine[0], authLine[1]))
+      .when(this.changing, () => h_flex().gap(8).items_center().child(note("The current token works. A new one is checked with the server first and replaces it only if the server accepts it.", t.ansi3)).child(button("vs-chgx", "Cancel", t, (_e, cx) => { this.changing = false; this.token.set_value(""); cx.notify(); })))
+      .child(note("The token goes to the macOS Keychain only, never to a file."));
     const body = v_flex().id("vs-body").flex_1().min_h(0).overflow_y_scrollbar().p(12).gap(10)
       .child(title("SERVER"))
       .child(row().child(label("URL")).child(box(this.url)).child(button("vs-test", "Test connection", t, (_e, cx) => bg(cx, (cx) => this.testConnection(cx)), "Lists the top-level folders with the URL above and the stored token")))
       .when(Boolean(c.urlFromEnv), () => note("VDI_FS_URL is set in your environment and wins over this field.", t.ansi3))
-      .child(row().child(label("Token")).child(box(this.token)).child(button("vs-tok", "Save token", t, (_e, cx) => this.saveToken(cx), "Stores it in the macOS Keychain; it is never written to a file")))
-      .child(note(`${tokenLine} Leave the field empty to keep it. The token goes to the macOS Keychain only.`))
+      .child(tokenRows)
       .when(Boolean(this.test), () => note(this.test.text, tone(this.test)))
       .child(title("FOLDERS (one tab each)"))
       .children(roots)
