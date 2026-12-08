@@ -20,7 +20,7 @@ version() { sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$
 mods() { for d in "$ROOT"/mods/*/; do [ -f "$d/mod.json" ] && basename "$d"; done; return 0; }
 managed() { [ -f "$APP/mods/$1/$MARK" ]; }
 # every release newer than the installed one ($2), newest first; the Unreleased section is skipped
-changelog() { awk -v old="$2" '/^## Unreleased/{skip=1; next} /^## /{skip=0; if ($0 ~ "^## " old "( |$)") exit; print; next} !skip' "$ROOT/mods/$1/CHANGELOG.md" 2>/dev/null | sed '/./,$!d' || true; }
+changelog() { awk -v old="$2" 'BEGIN{skip=1} /^## Unreleased/{skip=1; next} /^## /{skip=0; if ($0 ~ "^## " old "( |$)") exit; print; next} !skip' "$ROOT/mods/$1/CHANGELOG.md" 2>/dev/null | sed '/./,$!d' || true; }
 
 [ "$(uname)" = Darwin ] || die "macOS only"
 [ -d "$APP" ] || die "herdr-app home not found: $APP (start herdr-app once, or set HERDR_APP_HOME)"
