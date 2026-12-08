@@ -188,6 +188,12 @@ tp.settings.manual.set_value("B/Other"); tp.settings.addManual(cx); await new Pr
 assert.deepEqual(tp.settings.roots, ["A", "B/Other", "C"]); assert.equal(tp.settings.editing, null);
 tp.settings.edit(0, cx); tp.settings.manual.set_value("C"); tp.settings.addManual(cx); await new Promise((r) => setTimeout(r, 10));
 assert.deepEqual(tp.settings.roots, ["A", "B/Other", "C"], "a path that is already a tab is refused"); assert.match(tp.settings.status.text, /already/); tp.settings.editing = null; tp.settings.manual.set_value(""); delete tp.settings.client; tp.settings.close(cx);
+// a folder outside the server's allowed list is explained with that list
+tp.settings.open(cx); tp.settings.client = () => ({ listDirectory: async (p) => { if (p === ".") return [{ name: "__JOB", dir: true }, { name: "Qoo10DevJP", dir: true }]; throw new Error("PATH_NOT_FOUND: path not found: " + p); } });
+tp.settings.manual.set_value("__DEPLOY_GIT"); tp.settings.addManual(cx); await new Promise((r) => setTimeout(r, 10));
+assert.match(tp.settings.status.text, /not in the folders this server allows\. Allowed: __JOB, Qoo10DevJP\. .*server owner/);
+tp.settings.manual.set_value("Qoo10DevJP/Nope"); tp.settings.addManual(cx); await new Promise((r) => setTimeout(r, 10));
+assert.match(tp.settings.status.text, /not found inside Qoo10DevJP/); tp.settings.manual.set_value(""); delete tp.settings.client; tp.settings.close(cx);
 // Windows path button (viewer) and the connection bar (tree)
 p = await viewer(view({ winRoot: "D:\\" })); p.render(cx); p.copy(winPath(p.winRoot, p.full()), "Windows path", cx);
 assert.equal(cx.clip.at(-1), "D:\\" + p.full().replace(/\//g, "\\"), "Windows path is copied");

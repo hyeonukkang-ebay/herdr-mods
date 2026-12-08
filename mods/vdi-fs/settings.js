@@ -104,9 +104,19 @@ export class SettingsPanel {
         else { this.roots[at] = p; this.status = { kind: "ok", text: `Changed to ${p}. Press Save to apply.` }; this.editing = null; }
         if (this.editing === null && cleanRoots([this.manual.value()])[0] === p) this.manual.set_value("");
       }
-      catch (e) { this.status = { kind: "error", text: `${p}: ${msg(e)}` }; }
+      catch (e) { this.status = { kind: "error", text: await this.whyNot(p, e) }; }
       finally { this.adding = false; }
     });
+  }
+
+  /** The text for a folder the server refused: when its top-level folder is not among the ones the server allows, list those. */
+  async whyNot(p, e) {
+    if (!/PATH_(NOT_FOUND|DENIED)/.test(String(e?.message ?? e))) return `${p}: ${msg(e)}`;
+    try {
+      const top = (await this.client().listDirectory(".")).filter((x) => x.dir).map((x) => x.name);
+      if (top.includes(p.split("/")[0])) return `${p}: not found inside ${p.split("/")[0]}. Use Browse… to pick an existing folder.`;
+      return `${p} is not in the folders this server allows. Allowed: ${top.join(", ")}. To use another one, ask the server owner to add it to the allowed roots.`;
+    } catch { return `${p}: ${msg(e)}`; }
   }
 
   browse(path, cx) {

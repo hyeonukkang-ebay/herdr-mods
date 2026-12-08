@@ -132,3 +132,5 @@ assert.equal(winPath("D:", "A"), "D:\\A"); assert.equal(winPath("d:/work/", "A/B
 assert.equal(winPath("", "A"), ""); assert.equal(winPath("/mnt/x", "A"), ""); assert.equal(winPath("D:\\", ""), "D:\\");
 assert.ok(isConnectionError("curl failed (7)")); assert.ok(isConnectionError("HTTP 502")); assert.ok(!isConnectionError("HTTP 401")); assert.ok(!isConnectionError("path outside sandbox"));
 assert.deepEqual([0, 1, 2, 3, 4, 9].map((n) => pollDelay(5, n)), [5, 10, 20, 40, 60, 60]); assert.equal(pollDelay(3, 0), 3);
+
+assert.match(explainError("PATH_NOT_FOUND: path not found: X"), /allows.*allowed roots/);

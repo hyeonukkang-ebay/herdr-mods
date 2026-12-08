@@ -328,6 +328,7 @@ export function explainError(message) {
   if (/HTTP 40[13]/.test(m)) return `The server refused the token (${m}). Check the token (Keychain item, VDI_FS_TOKEN or tokenCommand).`;
   if (/HTTP 404/.test(m)) return `The server has no such URL (${m}). The URL should end with /mcp.`;
   if (/HTTP 5\d\d/.test(m)) return `The VDI server reported an error (${m}). Try again in a moment.`;
+  if (/PATH_(NOT_FOUND|DENIED)/.test(m)) return `${m} · the server shows only the folders it allows. Check the folder list in Settings; a folder missing there must be added to the server's allowed roots by its owner.`;
   if (/outside|not allowed|sandbox|denied|no such|not found|does not exist/i.test(m)) return `${m} · check the folder list in Settings (paths inside the VDI sandbox).`;
   return m;
 }
