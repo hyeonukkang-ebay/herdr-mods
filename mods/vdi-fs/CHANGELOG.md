@@ -3,6 +3,7 @@
 Newest first. Write the next release's notes under the Unreleased heading below; `scripts/release.sh` turns it into the version.
 
 ## Unreleased
+- File popup, diff views: **Select text** shows the diff as patch text in a read-only editor, so a drag selects it and Cmd+C copies it (**Colors** goes back). Search and line picking are off there.
 
 ## 0.3.1 (2026-12-08)
 - A folder the server does not allow (`PATH_NOT_FOUND` / `PATH_DENIED`) is explained with the list of top-level folders it does allow and who can add more.
