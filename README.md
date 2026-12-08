@@ -1,0 +1,53 @@
+# herdr-mods
+
+팀에서 쓰는 [herdr](https://herdr.dev) mod 모음입니다. mod 하나가 `mods/<이름>/` 폴더 하나이고, 설치와 업데이트는 `install.sh` 하나로 합니다.
+
+| mod | 설명 |
+|---|---|
+| [`vdi-fs`](mods/vdi-fs/README.md) | VDI 소스를 읽기 전용으로 보는 트리·diff·검색·아웃라인 뷰어 (`Cmd+Shift+H`) |
+
+## 설치와 업데이트 (사용자)
+```bash
+git clone https://github.com/hyeonukkang-ebay/herdr-mods.git ~/herdr-mods   # 저장소는 private이라 접근 권한이 필요합니다
+cd ~/herdr-mods
+./install.sh list                # 어떤 mod가 있고 무엇이 설치돼 있는지
+./install.sh install vdi-fs      # 설치 (URL, roots, 토큰을 한 번 묻습니다)
+```
+새 버전이 나오면:
+```bash
+cd ~/herdr-mods && ./install.sh update
+```
+`git pull` 후 버전이 바뀐 mod만 다시 설치하고, 그 버전의 변경 내용(CHANGELOG)을 보여 줍니다. 설정(`vdi-fs.json`)과 Keychain 토큰은 건드리지 않습니다. 제거는 `./install.sh uninstall vdi-fs`입니다.
+
+- 이 스크립트가 설치한 mod에는 `.herdr-mods` 표시가 남아서, `update`는 표시가 있는 mod만 갱신합니다. herdr 기본 mod나 직접 만든 같은 이름의 mod는 `install`이 물어본 뒤 `backups/`로 옮기고 교체합니다(`-y`로 생략).
+- macOS 전용입니다(토큰을 Keychain에 두기 때문). 환경은 `HERDR_APP_HOME`으로 바꿀 수 있습니다(기본 `~/.config/herdr-app`).
+
+## 새 버전 배포 (관리자)
+1. `mods/<mod>/` 코드를 고치고, `mods/<mod>/CHANGELOG.md`의 `## Unreleased` 아래에 변경 내용을 씁니다.
+2. 배포:
+   ```bash
+   ./scripts/release.sh vdi-fs patch    # 또는 minor / major
+   ```
+   테스트 실행 → `mod.json` 버전 올림 → CHANGELOG의 Unreleased를 새 버전 제목으로 바꿈 → 커밋 → 태그 `vdi-fs-vX.Y.Z` → push 순서로 진행합니다. 확인 질문을 건너뛰려면 `-y`를 붙입니다.
+3. 팀원은 `./install.sh update`만 하면 됩니다.
+
+버전은 `mods/<mod>/mod.json`의 `version`이 정본입니다. 직접 올리지 말고 `release.sh`를 쓰세요(올리지 않고 push하면 팀원의 `update`가 그 변경을 가져가지 않습니다).
+
+## 새 mod 추가
+```
+mods/<이름>/
+  mod.json         # 필수. "version" 포함 (herdr가 읽음)
+  main.js …        # herdr에 설치되는 파일
+  setup.sh         # 선택. 복사 후 실행. 반복 실행해도 안전해야 함 (설정·비밀값 묻기). APP=herdr-app 홈이 export됨
+  teardown.sh      # 선택. uninstall 때 실행
+  CHANGELOG.md     # release.sh가 필요로 함 ("## Unreleased" 제목 포함)
+  test/run.sh      # 선택. `npm test`가 모든 mod의 test/run.sh를 실행
+```
+`setup.sh`, `teardown.sh`, `CHANGELOG.md`, `test/`는 herdr에 설치되지 않습니다. 코드에 비밀값(토큰·URL·사내 경로 규칙)을 넣지 마세요. 설정은 `~/.config/herdr-app/<mod>.json`, 비밀값은 Keychain에 둡니다.
+
+## 개발
+```bash
+npm test                                         # 모든 mod의 테스트 (VDI 불필요)
+herdr-app check ~/.config/herdr-app/mods/<mod>   # herdr 로드·렌더 검사
+```
+`gpui-kit.d.ts`, `jsconfig.json`은 herdr가 만들어 주므로 저장소에 넣지 않습니다.

@@ -1,0 +1,6 @@
+{
+  "name": "herdr-mods",
+  "private": true,
+  "description": "Team herdr mods: one folder per mod under mods/, installed and updated with install.sh",
+  "scripts": { "test": "bash scripts/test.sh" }
+}

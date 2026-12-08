@@ -1,0 +1,1 @@
+{ "url": "http://<vdi-host>:8082/mcp", "roots": ["Qoo10DevJP", "EbayJapanDev"], "pollSeconds": 5 }
