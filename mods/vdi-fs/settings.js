@@ -229,8 +229,8 @@ export class SettingsPanel {
 
     return v_flex().flex_1().min_h(0)
       .child(body)
-      .child(h_flex().h(44).flex_none().px(12).gap(8).items_center().border_t(1).border_color(t.border)
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(this.status ? tone(this.status) : t.dim).child(this.status?.text ?? this.tree.error ?? ""))
+      .child(h_flex().min_h(44).flex_none().px(12).py(6).gap(8).items_center().border_t(1).border_color(t.border)
+        .child(div().flex_1().min_w(0).text_size(12).text_color(this.status ? tone(this.status) : t.dim).child(this.status?.text ?? this.tree.error ?? ""))
         .child(button("vs-cancel", "Close", t, (_e, cx) => this.close(cx)))
         .child(button("vs-save", "Save", t, (_e, cx) => this.save(cx), "Writes vdi-fs.json and reloads the tabs")));
   }
