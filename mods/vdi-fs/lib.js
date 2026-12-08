@@ -352,3 +352,17 @@ export function rootLabels(roots) {
 export const touchRecent = (list = [], path, max = 30) => [path, ...list.filter((p) => p !== path)].slice(0, max);
 /** Adds the path, or removes it when it is already there. */
 export const togglePin = (list = [], path) => (list.includes(path) ? list.filter((p) => p !== path) : [...list, path]);
+
+/** The Windows path of a sandbox path, given where the server's sandbox root sits on the VDI (e.g. "D:\\"). "" when winRoot is unset or not a drive / UNC path. */
+export function winPath(winRoot, rel) {
+  const base = String(winRoot ?? "").trim().replace(/[\\/]+$/, "");
+  if (!/^([A-Za-z]:|\\\\[^\\/]+[\\/][^\\/]+)/.test(base)) return "";
+  const tail = String(rel ?? "").replace(/^\/+|\/+$/g, "").replace(/\//g, "\\");
+  return tail ? `${base.replace(/\//g, "\\")}\\${tail}` : `${base.replace(/\//g, "\\")}\\`;
+}
+
+/** Errors that mean "the server is not reachable" (as opposed to a refused token or a bad path). */
+export const isConnectionError = (message) => /curl failed|timed out|did not answer|HTTP 5\d\d/i.test(String(message ?? ""));
+
+/** Seconds until the next poll: doubles with every failed try (5, 10, 20, 40 ...), at most 60. */
+export const pollDelay = (base, fails) => Math.min(60, Math.max(base, base * 2 ** Math.min(fails, 4)));

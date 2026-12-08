@@ -1,6 +1,6 @@
 // Where the vdi-fs mod gets its settings. Nothing secret lives in the mod folder or in vdi-fs.json.
 //   <appHome>/vdi-fs.json  { "url": "http://<vdi-host>:8082/mcp", "roots": ["RepoA", "RepoB"], "tokenCommand": "…" }
-//     optional: "pollSeconds", "indexRoots", "baseRef" (default origin/master), "grepExclude" (globs),
+//     optional: "winRoot" (e.g. "D:\\", where the sandbox root is on the VDI; enables "Copy Windows path"), "pollSeconds", "indexRoots", "baseRef" (default origin/master), "grepExclude" (globs),
 //               "prompts" ({explain, usage, change, ref} templates with {ref} {path} {line} {what})
 //   Server URL : VDI_FS_URL (environment) wins over "url" in vdi-fs.json.
 //   Token      : "tokenCommand" (a shell command that prints it, e.g. a macOS Keychain lookup), else VDI_FS_TOKEN.
@@ -17,6 +17,9 @@ export const cleanRoots = (list) => [...new Set((Array.isArray(list) ? list : []
 /** A git ref we are willing to put into a diff target: no leading dash (an option), no spaces or odd characters. */
 export const validRef = (r) => typeof r === "string" && /^[A-Za-z0-9._\/~^@{}-]+$/.test(r) && !r.startsWith("-");
 
+/** Where the server's sandbox root sits on the VDI: a drive ("D:\\") or a share ("\\\\host\\share"). Only used to build Windows paths for copying. */
+export const validWinRoot = (r) => typeof r === "string" && /^([A-Za-z]:|\\\\[^\\/\s]+[\\/][^\\/\s]+)[^"\n]*$/.test(r.trim());
+
 export async function loadConfig({ exec, readTextFile, appHome }) {
   let j = {}, badJson = null;
   try { const file = await readTextFile(`${appHome()}/vdi-fs.json`); if (file) j = JSON.parse(file); } catch (e) { badJson = String(e?.message ?? e); }
@@ -29,7 +32,7 @@ export async function loadConfig({ exec, readTextFile, appHome }) {
   return {
     url, urlFromEnv: Boolean(envUrl), tokenCmd, hasTokenCommand: Boolean(j.tokenCommand), missing, badJson,
     roots: cleanRoots(j.roots), indexRoots: j.indexRoots ?? [], pollSeconds: Math.max(3, Number(j.pollSeconds) || 5),
-    baseRef: validRef(j.baseRef) ? j.baseRef : "origin/master", prompts: j.prompts ?? {}, grepExclude: j.grepExclude ?? DEFAULT_EXCLUDE,
+    winRoot: validWinRoot(j.winRoot) ? j.winRoot.trim() : "", baseRef: validRef(j.baseRef) ? j.baseRef : "origin/master", prompts: j.prompts ?? {}, grepExclude: j.grepExclude ?? DEFAULT_EXCLUDE,
   };
 }
 

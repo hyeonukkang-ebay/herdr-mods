@@ -7,6 +7,9 @@ Newest first. Write the next release's notes under the Unreleased heading below;
 - Tabs for sub-folder roots are titled with the last path segment.
 - `install.sh` no longer asks for URL, roots or token; the Settings screen does.
 - Messages point to the Settings screen.
+- Token check: Settings shows whether the server accepts the stored token (and its JWT expiry when it has one). A valid token sits behind *Change token…*; a new token is checked with the server before it replaces the old one.
+- Connection bar: when the server cannot be reached a red bar shows the retry countdown and *Retry now*; polling backs off (up to 60 s) and recovers by itself.
+- *Copy Windows path* (file popup, folder bar) with the new `winRoot` setting (Settings → Windows path).
 
 ## 0.2.0
 - The token no longer appears on any command line (`ps`); it is read by a shell and passed to curl through a header file.

@@ -11,7 +11,8 @@ Run `./install.sh install vdi-fs` from the repository root (see its README), add
 - **Server**: URL (`VDI_FS_URL` in the environment wins over it), token, **Test connection** (lists the top-level folders, so a wrong URL, VPN or token shows at once).
 - **Token**: typed into a hidden field and stored in the **macOS Keychain**. It is never written to a file or shared state and never appears in a process list (it is fed to `security -i` through stdin from a private temporary file that is deleted at once). The field stays empty afterwards; leave it empty to keep the stored token. Characters outside letters, digits and `. _ ~ + / = -` are refused: use `security add-generic-password -U -s herdr-vdi-fs -a $(id -un) -w` for those.
 - **Folders** (one tab each): **Browse…** the server from its top level down to any sub-folder and press *Use this folder*, or type a path and press *Add* (checked against the server). Any folder works, also a sub-folder of a repository (`Qoo10DevJP/Front`): the repository is found from it. ▲ ▼ reorder, ✕ remove. A tab is titled with the last path segment (the whole path when two would collide).
-- **Behaviour**: poll seconds, the branch the Changes view compares with.
+- **Behaviour**: poll seconds, the branch the Changes view compares with, and **Windows path** (where the server's sandbox root sits on the VDI, e.g. `D:\`; it adds *Copy Windows path* buttons in the file popup and the folder bar, so you can hand a teammate a path that opens on the VDI).
+- **Connection**: when the server cannot be reached (VPN off, VDI asleep) a red bar shows *retry in N s* with **Retry now**; polling slows down (5, 10, 20, 40, at most 60 s) and returns to normal by itself.
 - **Save** writes `vdi-fs.json` (other keys such as `prompts` or `grepExclude` are kept; a file you edited meanwhile is never overwritten) and reloads the tabs. The same file can be edited by hand; see the table below.
 - The token is the only secret. `vdi-fs.json` holds `url`, `roots` and `tokenCommand` (the Keychain lookup the Settings screen writes), no secret.
 
@@ -40,7 +41,8 @@ Run `./install.sh install vdi-fs` from the repository root (see its README), add
 | `url` | none | vdi-fs MCP endpoint (`VDI_FS_URL` in the environment wins) |
 | `tokenCommand` | `printf %s "$VDI_FS_TOKEN"` | shell command that prints the token (Keychain lookup etc.) |
 | `roots` | none | vdi-fs paths, one tab each |
-| `pollSeconds` | 5 (min 3) | change polling |
+| `pollSeconds` | 5 (min 3) | change polling (backs off while the server is unreachable) |
+| `winRoot` | none | Windows location of the sandbox root, e.g. `D:\`; enables *Copy Windows path* |
 | `indexRoots` | none | roots whose file list is cached for the Files filter (small roots only) |
 | `baseRef` | `origin/master` | branch the Changes view compares against |
 | `grepExclude` | bin, obj, packages, node_modules, .git, .vs, min.js, binaries | globs skipped by content search |

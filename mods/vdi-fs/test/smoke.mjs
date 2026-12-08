@@ -50,7 +50,7 @@ const client = {
 };
 const view = (extra) => ({ root: "Qoo10DevJP", repo: "Qoo10DevJP", path: "Front/a.cs", mark: "M", spec: { kind: "work" }, siblings: [{ path: "Front/a.cs", mark: "M" }, { path: "Front/b.cs", mark: "A" }], index: 0, ...extra });
 
-const { ViewerPart } = await load("viewer.js"), herdr = await load("node_modules/herdr/index.js");
+const { winPath } = await load("lib.js"), { ViewerPart } = await load("viewer.js"), herdr = await load("node_modules/herdr/index.js");
 async function viewer(v, c = client) {
   globalThis.__props = { view: v, overlay: 1 };
   const p = new ViewerPart(); p.init(cx);
@@ -182,4 +182,10 @@ tp.settings.auth = "valid"; tp.settings.changing = true; tp.render(cx); tp.setti
 const keep = tp.client; tp.client = null; tp.settings.close(cx); assert.equal(tp.settingsOpen, true, "cannot leave Settings while there is no working client"); tp.client = keep; tp.settings.close(cx); assert.equal(tp.settingsOpen, false);
 tp.key({ key: "down", modifiers: {} }, cx);
 
+// Windows path button (viewer) and the connection bar (tree)
+p = await viewer(view({ winRoot: "D:\\" })); p.render(cx); p.copy(winPath(p.winRoot, p.full()), "Windows path", cx);
+assert.equal(cx.clip.at(-1), "D:\\" + p.full().replace(/\//g, "\\"), "Windows path is copied");
+tp.cfg = { ...tp.cfg, winRoot: "D:\\", pollSeconds: 5 }; tp.render(cx);
+tp.client = { ...tp.client }; tp.fails = 0; tp.seen(new Error("curl failed (7)")); tp.seen(new Error("curl failed (7)")); assert.equal(tp.fails, 2); assert.equal(tp.wait(), 20); tp.render(cx);
+tp.seen(new Error("HTTP 401")); assert.equal(tp.fails, 0, "a refused token still means the server answered"); tp.seen(new Error("curl failed (28)")); tp.seen(null); assert.equal(tp.fails, 0); assert.equal(tp.wait(), 5); tp.render(cx);
 console.log("smoke ok · rows rendered:", (await load("node_modules/gpui-base/index.js")).calls?.rows);

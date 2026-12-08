@@ -5,8 +5,8 @@ import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { exec, readTextFile, appHome, theme, checking, shared, setShared, props, run, focused, closeOverlay, openOverlay, window } from "herdr";
 import { createClient } from "./client.js";
 import { loadConfig, configProblem } from "./config.js";
-import { ancestors, buildMarks, statusSignature, rootLabels } from "./lib.js";
-import { bg, clock, msg, iconButton, segmented } from "./ui.js";
+import { ancestors, buildMarks, statusSignature, rootLabels, winPath, isConnectionError, pollDelay } from "./lib.js";
+import { bg, clock, msg, iconButton, segmented, button } from "./ui.js";
 import { ChangesPanel } from "./changes.js";
 import { CommitsPanel } from "./commits.js";
 import { SearchPanel } from "./search.js";
@@ -24,10 +24,10 @@ export class TreePart {
     this.handle = cx.focus_handle(); this.scrollTree = ScrollHandle.new();
     this.changes = new ChangesPanel(this); this.commits = new CommitsPanel(this); this.search = new SearchPanel(this); this.filter = new FilterPanel(this); this.recent = new RecentPanel(this); this.settings = new SettingsPanel(this);
     this.search.init(); this.filter.init(); this.settings.init();
-    this.settingsOpen = false; this.ticks = 0;
+    this.settingsOpen = false; this.ticks = 0; this.fails = 0;   // fails: polls in a row that could not reach the server
     if (checking()) return;
     cx.timer.after(120, () => this.handle.focus());
-    cx.timer.every(1000, (cx) => { if (++this.ticks >= (this.cfg?.pollSeconds ?? 5)) { this.ticks = 0; this.poll(cx); } });   // pollSeconds can change in Settings
+    cx.timer.every(1000, (cx) => { if (++this.ticks >= this.wait()) { this.ticks = 0; this.poll(cx); } if (this.fails) cx.notify(); });   // pollSeconds can change in Settings; the wait grows while the server is down
     bg(cx, (cx) => this.boot(cx));
   }
 
@@ -55,6 +55,10 @@ export class TreePart {
     await this.load(this.tab, cx);
   }
 
+  wait() { return pollDelay(this.cfg?.pollSeconds ?? 5, this.fails); }
+  /** Every answer (or failure) of the server goes through here: the banner shows while polls keep failing to connect. */
+  seen(e) { this.fails = e && isConnectionError(e?.message ?? e) ? this.fails + 1 : 0; }
+
   get tab() { return this.tabs.get(this.active); }
   get overlay() { return props()?.overlay ?? null; }
 
@@ -69,8 +73,8 @@ export class TreePart {
   async load(tab, cx) {
     if (this.loading) return;
     this.loading = true; tab.error = null; cx.notify();
-    try { await this.refreshStatus(tab); await this.loadFolders(tab); tab.updated = Date.now(); }
-    catch (e) { tab.error = msg(e); }
+    try { await this.refreshStatus(tab); await this.loadFolders(tab); tab.updated = Date.now(); this.seen(null); }
+    catch (e) { tab.error = msg(e); this.seen(e); }
     finally { this.loading = false; }
   }
 
@@ -113,14 +117,15 @@ export class TreePart {
       this.loading = true;
       try {
         if (await this.refreshStatus(tab)) { await this.loadFolders(tab); this.save(); }
-        tab.updated = Date.now();
-      } catch (e) { tab.error = msg(e); }
+        tab.updated = Date.now(); if (this.fails) tab.error = null; this.seen(null);
+      } catch (e) { tab.error = msg(e); this.seen(e); }
       finally { this.loading = false; }
     });
   }
 
   /** The refresh icon: re-read everything the current view shows. */
   reload(cx) {
+    this.ticks = 0;
     if (!this.client) return void bg(cx, (cx) => this.boot(cx));
     const tab = this.tab;
     if (!tab) return;
@@ -167,7 +172,7 @@ export class TreePart {
   openViewer({ tab, path, mark, spec, siblings, index, mode, line, reviewKey }) {
     openOverlay({
       mod: "vdi-fs", kind: "dialog", width: 0.92, height: 0.92,
-      props: { view: { root: tab.root, repo: tab.repo ?? null, path, mark: mark ?? null, spec: spec ?? { kind: "work" }, siblings: siblings ?? null, index: index ?? 0, mode: mode ?? null, line: line ?? null, prompts: this.cfg.prompts, baseRef: this.cfg.baseRef, reviewKey: reviewKey ?? null } },
+      props: { view: { root: tab.root, repo: tab.repo ?? null, path, mark: mark ?? null, spec: spec ?? { kind: "work" }, siblings: siblings ?? null, index: index ?? 0, mode: mode ?? null, line: line ?? null, prompts: this.cfg.prompts, winRoot: this.cfg.winRoot, baseRef: this.cfg.baseRef, reviewKey: reviewKey ?? null } },
     });
   }
 
@@ -270,7 +275,12 @@ export class TreePart {
       .hover((s) => s.bg(t.hover)).tooltip("Click to copy this folder path").on_click((_e, cx) => this.copy(path, cx))
       .child(svg("mods/vdi-fs/copy.svg").size(13).flex_none().text_color(this.copied === path ? t.ansi2 : t.dim))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(this.copied === path ? t.ansi2 : t.muted).child(this.copied === path ? `Copied · ${path}` : path))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child(`${this.loading ? "refreshing…" : "updated"} ${clock(tab.updated)}`));
+      .child(div().flex_none().text_size(11).text_color(t.dim).child(`${this.loading ? "refreshing…" : "updated"} ${clock(tab.updated)}`))
+      .when(Boolean(winPath(this.cfg?.winRoot, tab.cur ? `${tab.root}/${tab.cur}` : tab.root)), (el) => el.child(button("vf-win", "Windows", t, (_e, cx) => { cx.stop_propagation(); this.copy(winPath(this.cfg.winRoot, path), cx); }, "Copy this folder's Windows path on the VDI")));
+    const down = this.fails > 0 && h_flex().id("vf-down").h(28).flex_none().px(10).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
+      .child(div().size(7).flex_none().rounded(4).bg(t.ansi1))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.ansi1).tooltip(tab?.error ?? "").child(`Cannot reach the VDI server (VPN on?) · retry in ${Math.max(1, this.wait() - this.ticks)}s`))
+      .child(button("vf-retry", "Retry now", t, (_e, cx) => this.reload(cx), "Try again right away"));
     const changes = tab ? Object.keys(tab.marks).length : 0;
     const modes = h_flex().h(34).flex_none().px(8).gap(6).items_center().border_b(1).border_color(t.border)
       .child(segmented("vf-view", [{ key: "files", label: "Files" }, { key: "recent", label: "Recent" }, { key: "changes", label: "Changes", badge: changes || null }, { key: "commits", label: "Commits" }, { key: "search", label: "Search" }], this.view, (k, cx) => this.setView(k, cx), t));
@@ -288,6 +298,7 @@ export class TreePart {
     return v_flex().id("vdi-fs").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .child(top)
+      .when(Boolean(down), (el) => el.child(down))
       .when(this.settingsOpen, (el) => el.child(this.settings.render(t, cx)))
       .when(!this.settingsOpen && Boolean(bar), (el) => el.child(bar)).when(!this.settingsOpen, (el) => el.child(modes).child(body)).when(!this.settingsOpen && Boolean(foot), (el) => el.child(foot));
   }

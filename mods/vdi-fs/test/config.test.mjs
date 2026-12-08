@@ -43,3 +43,9 @@ test("the token is never returned", async () => {
   const c = await load('{"url":"http://a/mcp","roots":["R"]}');
   assert.ok(!("token" in c));
 });
+
+import { validWinRoot } from "../config.js";
+test("winRoot accepts a drive or a share only", () => {
+  for (const ok of ["D:\\", "D:", "d:/", "\\\\host\\share", "D:\\Dev Root"]) assert.ok(validWinRoot(ok), ok);
+  for (const bad of ["", "/mnt/x", "D", "C:\\a\"b", "\\\\host", 5, null]) assert.ok(!validWinRoot(bad), String(bad));
+});

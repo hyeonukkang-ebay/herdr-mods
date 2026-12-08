@@ -6,7 +6,7 @@ import { v_flex, h_flex, Editor, EditorState, InputState, Input, Scrollbar, v_vi
 import { exec, readTextFile, appHome, theme, settings, checking, shared, setShared, props, closeOverlay } from "herdr";
 import { createClient } from "./client.js";
 import { loadConfig, configProblem } from "./config.js";
-import { parseUnified, flatRows, unifiedRows, diffLines, wordRange, gapList, expandRows, isTruncated, segments, matchLines, matchRows, hex, DEFAULT_PROMPTS, renderPrompt, touchRecent, togglePin } from "./lib.js";
+import { parseUnified, flatRows, unifiedRows, diffLines, wordRange, gapList, expandRows, isTruncated, segments, matchLines, matchRows, hex, DEFAULT_PROMPTS, renderPrompt, touchRecent, togglePin, winPath } from "./lib.js";
 import { bg, clock, msg, button, iconButton, segmented, MARK_COLOR, REVIEW_KEY, marksOf, updateMarks } from "./ui.js";
 import { cacheKey, cacheGet, cachePut, cacheDrop } from "./cache.js";
 
@@ -38,7 +38,7 @@ export class ViewerPart {
     this.spec = v.spec ?? { kind: "work" };
     this.siblings = v.siblings ?? null; this.index = v.index ?? 0;
     this.path = v.path; this.mark = v.mark;
-    this.prompts = { ...DEFAULT_PROMPTS, ...(v.prompts ?? {}) };
+    this.prompts = { ...DEFAULT_PROMPTS, ...(v.prompts ?? {}) }; this.winRoot = v.winRoot ?? "";
     this.layout = shared(LAYOUT_KEY) === "unified" ? "unified" : "split";
     this.mode = v.mode ?? (this.hasDiff() ? this.layout : "file");
     this.forceLines = false; this.pick = null; this.flash = null; this.hunkAt = -1;
@@ -587,6 +587,7 @@ export class ViewerPart {
     return h_flex().h(36).flex_none().px(10).gap(6).items_center().border_t(1).border_color(t.border).text_size(12)
       .child(div().id("vv-ref").flex_1().min_w(0).truncate().text_color(this.pick ? t.ansi3 : t.dim).tooltip("Click a line to pick it; click another to extend").child(shown))
       .when(Boolean(flash), (el) => el.child(div().flex_none().text_size(11).text_color(t.ansi2).child(`Copied · ${flash}`)))
+      .when(Boolean(winPath(this.winRoot, this.full())), (el) => el.child(button("vv-win", "Windows path", t, (_e, cx) => this.copy(winPath(this.winRoot, this.full()), "Windows path", cx), "Copy the path of this file on the VDI (Windows)")))
       .child(button("vv-cref", "Copy path:line", t, (_e, cx) => this.copy(this.refText(), "path:line", cx), "Copy the path and picked lines"))
       .child(button("vv-ex", "Ask: explain", t, (_e, cx) => this.ask("explain", "explain prompt", cx), "Copy a prompt that asks the agent to explain these lines"))
       .child(button("vv-us", "Ask: usage", t, (_e, cx) => this.ask("usage", "usage prompt", cx), "Copy a prompt that asks where this is used and what a change affects"))

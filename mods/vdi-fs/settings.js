@@ -5,7 +5,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, readTextFile, writeTextFile, appHome } from "herdr";
 import { createClient } from "./client.js";
-import { saveConfig, cleanRoots, validRef } from "./config.js";
+import { saveConfig, cleanRoots, validRef, validWinRoot } from "./config.js";
 import { storeToken, keychainCmd, tokenExpiry, SERVICE } from "./token.js";
 import { rootLabels } from "./lib.js";
 import { bg, msg, button } from "./ui.js";
@@ -18,7 +18,7 @@ export class SettingsPanel {
   init() {
     const input = (placeholder) => InputState.new({ placeholder });
     this.url = input("http://<vdi-host>:8082/mcp"); this.token = input("paste a new token (stays hidden)"); this.token.set_masked(true);
-    this.poll = input("5"); this.base = input("origin/master"); this.manual = input("or type a folder path, e.g. Qoo10DevJP/Front");
+    this.win = input("D:\\  (where the sandbox root is on the VDI)"); this.poll = input("5"); this.base = input("origin/master"); this.manual = input("or type a folder path, e.g. Qoo10DevJP/Front");
     this.manual.on("submit", (_e, cx) => this.addManual(cx));
     this.roots = []; this.picker = null; this.test = null; this.status = null; this.tokenCmd = null; this.tokenState = "unknown"; this.loaded = false; this.adding = false;
     this.auth = "unknown"; this.expiry = null; this.changing = false;   // auth: unknown | checking | valid | rejected | unreachable | missing
@@ -30,7 +30,7 @@ export class SettingsPanel {
     this.loaded = true;
     const c = this.tree.cfg ?? {};
     this.url.set_value(c.urlFromEnv ? "" : (c.url ?? "")); this.token.set_value("");
-    this.poll.set_value(c.pollSeconds && c.pollSeconds !== 5 ? String(c.pollSeconds) : ""); this.base.set_value(c.baseRef && c.baseRef !== "origin/master" ? c.baseRef : "");
+    this.win.set_value(c.winRoot ?? ""); this.poll.set_value(c.pollSeconds && c.pollSeconds !== 5 ? String(c.pollSeconds) : ""); this.base.set_value(c.baseRef && c.baseRef !== "origin/master" ? c.baseRef : "");
     this.roots = [...(c.roots ?? [])]; this.tokenCmd = c.tokenCmd; this.picker = null; this.test = null; this.status = null;
     this.tokenState = (c.missing ?? []).some((m) => m.startsWith("token")) ? "missing" : "stored";
     this.auth = this.tokenState === "missing" ? "missing" : "unknown"; this.expiry = null; this.changing = false;
@@ -119,14 +119,15 @@ export class SettingsPanel {
     bg(cx, async (cx) => {
       this.status = { kind: "busy", text: "Saving…" }; cx.notify();
       try {
-        const url = this.url.value().trim(), poll = this.poll.value().trim(), base = this.base.value().trim();
+        const url = this.url.value().trim(), poll = this.poll.value().trim(), base = this.base.value().trim(), win = this.win.value().trim();
         if (!url && !this.tree.cfg?.urlFromEnv) throw new Error("Enter the server URL.");
         if (url && !/^https?:\/\/\S+$/.test(url)) throw new Error("The URL should look like http://<host>:8082/mcp");
         if (poll && !(Number(poll) >= 3)) throw new Error("Poll seconds: a number, 3 or more (or empty for 5).");
         if (base && !validRef(base)) throw new Error("Compare with: a branch or ref name such as origin/master (letters, digits and . _ / ~ ^ @ { } -, not starting with -).");
+        if (win && !validWinRoot(win)) throw new Error("Windows path: a drive like D:\\ or a share like \\\\host\\share (or empty to hide the Copy Windows path buttons).");
         if (!this.roots.length) throw new Error("Add at least one folder.");
         if (this.token.value().trim()) await this.storeToken();
-        const patch = { roots: this.roots, pollSeconds: poll ? Number(poll) : undefined, baseRef: base || undefined, ...(url ? { url } : {}) };   // an empty URL field leaves a url in the file alone
+        const patch = { roots: this.roots, winRoot: win || undefined, pollSeconds: poll ? Number(poll) : undefined, baseRef: base || undefined, ...(url ? { url } : {}) };   // an empty URL field leaves a url in the file alone
         await saveConfig({ readTextFile, writeTextFile, appHome }, patch);
         await this.tree.boot(cx);
         if (this.tree.error) this.status = { kind: "error", text: this.tree.error };
@@ -201,7 +202,9 @@ export class SettingsPanel {
       .when(Boolean(picker), () => picker)
       .child(title("BEHAVIOUR"))
       .child(row().child(label("Poll seconds")).child(box(this.poll)).child(label("Compare with")).child(box(this.base)))
-      .child(note("Poll: how often changes are checked (3 or more, empty = 5). Compare with: the branch the Changes view uses (empty = origin/master)."));
+      .child(note("Poll: how often changes are checked (3 or more, empty = 5); it slows down by itself while the server is unreachable. Compare with: the branch the Changes view uses (empty = origin/master)."))
+      .child(row().child(label("Windows path")).child(box(this.win)))
+      .child(note("Optional. Where the server's sandbox root is on the VDI (e.g. D:\\). It adds Copy Windows path buttons, so a teammate can open the same file on the VDI."));
 
     return v_flex().flex_1().min_h(0)
       .child(body)

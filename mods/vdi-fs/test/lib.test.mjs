@@ -125,3 +125,10 @@ assert.deepEqual(touchRecent(["a", "b", "c"], "b"), ["b", "a", "c"]); assert.dee
 assert.deepEqual(togglePin(["a"], "b"), ["a", "b"]); assert.deepEqual(togglePin(["a", "b"], "a"), ["b"]);
 // tab titles: last segment when unique, else the whole path
 assert.deepEqual(rootLabels(["A", "B/Front", "C/Front", "D/Web"]), { A: "A", "B/Front": "B/Front", "C/Front": "C/Front", "D/Web": "Web" });
+
+import { winPath, isConnectionError, pollDelay } from "../lib.js";
+assert.equal(winPath("D:\\", "Qoo10DevJP/Front/a.cs"), "D:\\Qoo10DevJP\\Front\\a.cs");
+assert.equal(winPath("D:", "A"), "D:\\A"); assert.equal(winPath("d:/work/", "A/B"), "d:\\work\\A\\B"); assert.equal(winPath("\\\\host\\share", "A"), "\\\\host\\share\\A");
+assert.equal(winPath("", "A"), ""); assert.equal(winPath("/mnt/x", "A"), ""); assert.equal(winPath("D:\\", ""), "D:\\");
+assert.ok(isConnectionError("curl failed (7)")); assert.ok(isConnectionError("HTTP 502")); assert.ok(!isConnectionError("HTTP 401")); assert.ok(!isConnectionError("path outside sandbox"));
+assert.deepEqual([0, 1, 2, 3, 4, 9].map((n) => pollDelay(5, n)), [5, 10, 20, 40, 60, 60]); assert.equal(pollDelay(3, 0), 3);
