@@ -1,7 +1,7 @@
 {
   "place": "none",
   "title": "VDI Files",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "focusable": true,
   "overlay": { "kind": "window", "key": "vdi-fs", "width": 0.42, "height": 0.9 },
   "palette": []

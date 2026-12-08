@@ -3,6 +3,8 @@
 Newest first. Write the next release's notes under the Unreleased heading below; `scripts/release.sh` turns it into the version.
 
 ## Unreleased
+
+## 0.3.1 (2026-12-08)
 - A folder the server does not allow (`PATH_NOT_FOUND` / `PATH_DENIED`) is explained with the list of top-level folders it does allow and who can add more.
 - Settings: ✎ changes the path of an existing folder in place (checked against the server; keeps its tab position).
 
