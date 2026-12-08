@@ -5,13 +5,14 @@ import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { exec, readTextFile, appHome, theme, checking, shared, setShared, props, run, focused, closeOverlay, openOverlay, window } from "herdr";
 import { createClient } from "./client.js";
 import { loadConfig, configProblem } from "./config.js";
-import { ancestors, buildMarks, statusSignature } from "./lib.js";
+import { ancestors, buildMarks, statusSignature, rootLabels } from "./lib.js";
 import { bg, clock, msg, iconButton, segmented } from "./ui.js";
 import { ChangesPanel } from "./changes.js";
 import { CommitsPanel } from "./commits.js";
 import { SearchPanel } from "./search.js";
 import { FilterPanel } from "./filter.js";
 import { RecentPanel } from "./recent.js";
+import { SettingsPanel } from "./settings.js";
 import { cacheDrop } from "./cache.js";
 
 const PER_FOLDER = 500, TOTAL = 5000, MAX_AUTO_OPEN = 40, STATE_KEY = "vdi-fs.state";
@@ -21,18 +22,28 @@ export class TreePart {
   init(cx) {
     this.tabs = new Map(); this.active = null; this.loading = false; this.copied = null; this.view = "files"; this.order = [];
     this.handle = cx.focus_handle(); this.scrollTree = ScrollHandle.new();
-    this.changes = new ChangesPanel(this); this.commits = new CommitsPanel(this); this.search = new SearchPanel(this); this.filter = new FilterPanel(this); this.recent = new RecentPanel(this);
-    this.search.init(); this.filter.init();
+    this.changes = new ChangesPanel(this); this.commits = new CommitsPanel(this); this.search = new SearchPanel(this); this.filter = new FilterPanel(this); this.recent = new RecentPanel(this); this.settings = new SettingsPanel(this);
+    this.search.init(); this.filter.init(); this.settings.init();
+    this.settingsOpen = false; this.ticks = 0;
     if (checking()) return;
     cx.timer.after(120, () => this.handle.focus());
+    cx.timer.every(1000, (cx) => { if (++this.ticks >= (this.cfg?.pollSeconds ?? 5)) { this.ticks = 0; this.poll(cx); } });   // pollSeconds can change in Settings
     bg(cx, (cx) => this.boot(cx));
   }
 
   /** Reads the settings and starts the first load. While the settings are incomplete the refresh icon runs it again. */
   async boot(cx) {
+    const prev = this.cfg;
     this.cfg = await loadConfig({ exec, readTextFile, appHome });
     this.error = configProblem(this.cfg, appHome());
-    if (this.error) return;
+    if (this.error) { if (!this.cfg.badJson && !this.settingsOpen) this.settings.open(cx); return; }   // incomplete settings: open the form
+    if (prev && (prev.url !== this.cfg.url || prev.baseRef !== this.cfg.baseRef)) {   // answers cached for the old server / branch would look current
+      this.changes.state.clear(); this.commits.state.clear(); cacheDrop("");
+      for (const t of this.tabs.values()) this.filter.drop(t);
+    }
+    for (let i = 0; this.loading && i < 100; i++) await cx.sleep(100);   // a poll in flight would make load() return at once
+    if (this.tabs.size) this.save();
+    this.tabs = new Map();
     this.client = createClient({ exec, url: this.cfg.url, tokenCmd: this.cfg.tokenCmd });
     const saved = shared(STATE_KEY) ?? {};
     if (["files", "recent", "changes", "commits", "search"].includes(saved.view)) this.view = saved.view;
@@ -41,7 +52,6 @@ export class TreePart {
       this.tabs.set(root, { root, entries: new Map(), folders, marks: {}, dirs: new Set(), repo: undefined, branch: "", sig: "", autoOpened: false, cur: "", sel: "", updated: 0, error: null });
     }
     this.active = this.tabs.has(saved.active) ? saved.active : this.cfg.roots[0];
-    cx.timer.every(this.cfg.pollSeconds * 1000, (cx) => this.poll(cx));
     await this.load(this.tab, cx);
   }
 
@@ -180,7 +190,7 @@ export class TreePart {
   /** ↑ ↓ ← → Enter in the Files view. */
   key(e, cx) {
     const tab = this.tab, m = e.modifiers ?? {};
-    if (this.view !== "files" || !tab || m.control || m.alt || m.platform || this.filter.active()) return;
+    if (this.settingsOpen || this.view !== "files" || !tab || m.control || m.alt || m.platform || this.filter.active()) return;
     const at = this.order.findIndex((r) => r.path === tab.sel), cur = this.order[at];
     const go = (i) => {
       const r = this.order[Math.max(0, Math.min(this.order.length - 1, i))];
@@ -240,16 +250,18 @@ export class TreePart {
 
   render(cx) {
     const t = theme(), tab = this.tab;
+    const labels = rootLabels(this.cfg?.roots ?? []);
     const tabs = h_flex().id("vf-tabs").flex_1().min_w(0).gap(2).items_center();
     for (const [root, other] of this.tabs) {
       const on = root === this.active;
       tabs.child(div().id(`vt-${root}`).flex_1().min_w(0).h(28).px(8).flex().items_center().justify_center().gap(5).rounded(7).cursor_pointer().text_size(12)
         .bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { if (!on) this.switchTab(root, cx); })
-        .child(div().truncate().child(root)).when(other.dirs.size > 0, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.ansi3))));
+        .tooltip(root).child(div().truncate().child(labels[root] ?? root)).when(other.dirs.size > 0, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.ansi3))));
     }
     const top = h_flex().h(40).flex_none().px(8).gap(4).items_center().border_b(1).border_color(t.border)
-      .child(tabs)
+      .child(this.settingsOpen ? div().flex_1().min_w(0).px(8).text_size(13).text_color(t.foreground).child("Settings") : tabs)
+      .child(iconButton("vf-settings", "settings", t, (_e, cx) => (this.settingsOpen ? this.settings.hide(cx) : this.settings.open(cx)), "Settings: server, token, folders", this.settingsOpen))
       .child(iconButton("vf-reload", "refresh-cw", t, (_e, cx) => this.reload(cx), `Refresh now (also automatic every ${this.cfg?.pollSeconds ?? 5}s)`, this.loading))
       .when(Boolean(this.overlay), (el) => el.child(iconButton("vf-pin", "pin", t, () => this.pin(), "Pin to the right pane")))
       .child(iconButton("vf-close", "x", t, () => this.close(), "Close"));
@@ -275,6 +287,8 @@ export class TreePart {
       : this.filesBody(tab, t);
     return v_flex().id("vdi-fs").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
-      .child(top).when(Boolean(bar), (el) => el.child(bar)).child(modes).child(body).when(Boolean(foot), (el) => el.child(foot));
+      .child(top)
+      .when(this.settingsOpen, (el) => el.child(this.settings.render(t, cx)))
+      .when(!this.settingsOpen && Boolean(bar), (el) => el.child(bar)).when(!this.settingsOpen, (el) => el.child(modes).child(body)).when(!this.settingsOpen && Boolean(foot), (el) => el.child(foot));
   }
 }

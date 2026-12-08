@@ -20,5 +20,5 @@ const end = head.index + head[0].length, body = notes.slice(end).split(/^## /m)[
 if (!body.trim()) { console.error(`${log}: write the release notes under "## Unreleased" first`); process.exit(1); }
 
 writeFileSync(json, text.replace(m[0], `${m[1]}${next}${m[5]}`));
-writeFileSync(log, `${notes.slice(0, end)}\n\n## ${next} (${new Date().toISOString().slice(0, 10)})${notes.slice(end)}`);
+writeFileSync(log, `${notes.slice(0, end)}\n\n## ${next} (${new Date().toLocaleDateString("sv-SE")})${notes.slice(end)}`);
 console.log(next);

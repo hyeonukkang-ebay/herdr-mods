@@ -49,6 +49,9 @@ for (const [label, env, tokenCmd, sent] of [
   });
 }
 
+test("a URL that is not http(s) is refused, so curl never reads it as an option", async () => {
+  for (const url of ["-o/tmp/x", "file:///etc/passwd", "", undefined]) await assert.rejects(createClient({ exec, url }).call("git_root", { path: "x" }), /must start with http/);
+});
 test("a tool outside the read-only list is refused before any request", async () => {
   const c = createClient({ exec, url: "http://127.0.0.1:1/mcp" });
   await assert.rejects(c.call("write_file", { path: "x", content: "" }), /not allowed/);

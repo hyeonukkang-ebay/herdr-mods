@@ -11,8 +11,10 @@
 git clone https://github.com/hyeonukkang-ebay/herdr-mods.git ~/herdr-mods   # 저장소는 private이라 접근 권한이 필요합니다
 cd ~/herdr-mods
 ./install.sh list                # 어떤 mod가 있고 무엇이 설치돼 있는지
-./install.sh install vdi-fs      # 설치 (URL, roots, 토큰을 한 번 묻습니다)
+./install.sh install vdi-fs      # 설치 (mod 파일 복사, keys.json에 넣을 키 안내)
 ```
+설치 후 `keys.json`에 안내된 키(`"cmd-shift-h": "mod.open:vdi-fs",`)를 넣고 vdi-fs를 열면 **설정 화면이 자동으로 열립니다**. 서버 URL, 토큰, 볼 폴더(서버에서 골라 담거나 경로 입력)를 거기서 입력합니다. 토큰은 macOS Keychain에만 저장되고 파일에는 남지 않습니다.
+
 새 버전이 나오면:
 ```bash
 cd ~/herdr-mods && ./install.sh update

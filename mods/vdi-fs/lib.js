@@ -328,7 +328,7 @@ export function explainError(message) {
   if (/HTTP 40[13]/.test(m)) return `The server refused the token (${m}). Check the token (Keychain item, VDI_FS_TOKEN or tokenCommand).`;
   if (/HTTP 404/.test(m)) return `The server has no such URL (${m}). The URL should end with /mcp.`;
   if (/HTTP 5\d\d/.test(m)) return `The VDI server reported an error (${m}). Try again in a moment.`;
-  if (/outside|not allowed|sandbox|denied|no such|not found|does not exist/i.test(m)) return `${m} · check "roots" in vdi-fs.json (names of top-level folders in the VDI sandbox).`;
+  if (/outside|not allowed|sandbox|denied|no such|not found|does not exist/i.test(m)) return `${m} · check the folder list in Settings (paths inside the VDI sandbox).`;
   return m;
 }
 
@@ -340,6 +340,12 @@ export function parseOutline(text) {
     if (m) out.push({ line: Number(m[1]), kind: m[2], text: m[3].trim() });
   }
   return out;
+}
+
+/** Tab titles for folder paths: the last segment when that is unique, else the whole path. */
+export function rootLabels(roots) {
+  const last = (p) => p.slice(p.lastIndexOf("/") + 1);
+  return Object.fromEntries(roots.map((p) => [p, roots.filter((q) => last(q) === last(p)).length > 1 ? p : last(p)]));
 }
 
 /** Newest-first list of paths without duplicates, capped. */

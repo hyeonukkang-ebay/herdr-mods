@@ -3,6 +3,10 @@
 Newest first. Write the next release's notes under the Unreleased heading below; `scripts/release.sh` turns it into the version.
 
 ## Unreleased
+- Settings screen (sliders icon): server URL with connection test, token (hidden field, stored in the macOS Keychain without ever being on a command line), folders (browse the server or type a path; any sub-folder works), poll seconds, compare branch. First use opens it by itself.
+- Tabs for sub-folder roots are titled with the last path segment.
+- `install.sh` no longer asks for URL, roots or token; the Settings screen does.
+- Messages point to the Settings screen.
 
 ## 0.2.0
 - The token no longer appears on any command line (`ps`); it is read by a shell and passed to curl through a header file.

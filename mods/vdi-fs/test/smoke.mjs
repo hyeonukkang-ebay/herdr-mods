@@ -27,14 +27,15 @@ stub("gpui-kit", `${builder}\nexport const div = make, svg = make; export class 
 stub("gpui-base", `${builder}
 export const v_flex = make, h_flex = make, Editor = { new: make }, Input = { new: make }, Scrollbar = { vertical: make };
 export const EditorState = { new: (o) => ({ o, release() {}, selected_range: () => ({ start: 0, end: 5 }) }) };
-export const InputState = { new: () => ({ on() {}, value: () => "", set_value() {} }) };
+export const InputState = { new: () => { let v = ""; return { on() {}, value: () => v, set_value(x) { v = x; }, set_masked() {} }; } };
 export const v_virtual_list = vlist;
 export const VirtualListScrollHandle = { new: () => ({ scroll_to_item: (i) => calls.scroll.push(i), offset: () => ({ x: 0, y: 0 }) }) };
 export const ScrollHandle = { new: () => ({ scroll_to_item: (i) => calls.scroll.push(i) }) };`);
 stub("herdr", `
 const store = {};
 export const opened = [];
-export const exec = async () => ({ stdout: "", stderr: "", code: 1 }), readTextFile = async () => "", appHome = () => "/tmp/h";
+export const files = {};
+export const exec = async () => ({ stdout: "", stderr: "", code: 1 }), readTextFile = async (p) => files[p] ?? null, writeTextFile = async (p, text, expected) => { if ((files[p] ?? null) !== expected) throw new Error("stale"); files[p] = text; }, appHome = () => "/tmp/h";
 export const theme = () => new Proxy({}, { get: () => "#aabbcc" }), settings = () => ({ font_size: 13, font_family: "m" }), checking = () => true;
 export const shared = (k) => store[k], setShared = (k, v) => { store[k] = v; }, props = () => globalThis.__props, run = () => {}, focused = () => null;
 export const closeOverlay = () => { opened.push("closed"); }, openOverlay = (o) => { opened.push(o); }, window = () => ({ visible: true, active: true });`);
@@ -155,4 +156,28 @@ tp.setView("files", cx); tp.render(cx);
 for (const k of ["down", "down", "right", "left", "up", "enter"]) { tp.key({ key: k, modifiers: {} }, cx); tp.render(cx); }
 tp.openFile(tp.tab, "a.cs", ""); const last = herdr.opened.at(-1);
 assert.equal(last.props.view.path, "a.cs"); assert.deepEqual(last.props.view.spec, { kind: "work" });
+// settings screen: form fills from the config, folders can be added / moved / removed, Save writes vdi-fs.json and keeps other keys
+const hs = await load("node_modules/herdr/index.js");
+hs.files["/tmp/h/vdi-fs.json"] = JSON.stringify({ url: "http://old/mcp", roots: ["A"], prompts: { explain: "keep me" } });
+tp.cfg = { url: "http://old/mcp", urlFromEnv: false, roots: ["A"], pollSeconds: 5, baseRef: "origin/master", missing: [], tokenCmd: "x" };
+tp.settings.open(cx); assert.equal(tp.settingsOpen, true); assert.equal(tp.settings.url.value(), "http://old/mcp"); tp.render(cx);
+tp.settings.addRoot("B/Sub/"); tp.settings.addRoot("A"); assert.deepEqual(tp.settings.roots, ["A", "B/Sub"]); assert.match(tp.settings.status.text, /already/);
+tp.settings.addRoot("../x"); assert.match(tp.settings.status.text, /Not a folder/); assert.equal(tp.settings.roots.length, 2);
+tp.settings.move(1, -1, cx); assert.deepEqual(tp.settings.roots, ["B/Sub", "A"]); tp.settings.picker = { path: "B", entries: [{ name: "Sub", dir: true }], error: null }; tp.render(cx);
+tp.settings.url.set_value("http://new/mcp"); tp.settings.poll.set_value("9");
+tp.boot = async () => { tp.error = null; };   // boot has its own tests; here only the written file matters
+tp.settings.save(cx); await new Promise((r) => setTimeout(r, 10));
+assert.deepEqual(JSON.parse(hs.files["/tmp/h/vdi-fs.json"]), { url: "http://new/mcp", roots: ["B/Sub", "A"], prompts: { explain: "keep me" }, pollSeconds: 9 });
+assert.equal(tp.settingsOpen, false, "closes after a good save");
+tp.settings.open(cx); tp.settings.poll.set_value("1"); tp.settings.save(cx); await new Promise((r) => setTimeout(r, 10));
+assert.match(tp.settings.status.text, /3 or more/); assert.equal(tp.settingsOpen, true, "stays open on a bad value");
+tp.settings.poll.set_value(""); tp.settings.roots = []; tp.settings.save(cx); await new Promise((r) => setTimeout(r, 10)); assert.match(tp.settings.status.text, /at least one folder/);
+tp.settings.open(cx); tp.settings.roots = ["A"]; tp.settings.status = { kind: "busy", text: "Saving…" }; const fileBefore = hs.files["/tmp/h/vdi-fs.json"]; tp.settings.url.set_value("http://other/mcp");
+tp.settings.save(cx); await new Promise((r) => setTimeout(r, 10)); assert.equal(hs.files["/tmp/h/vdi-fs.json"], fileBefore, "no second save while one is running"); tp.settings.status = null;
+tp.settings.hide(cx); tp.settings.open(cx); assert.equal(tp.settings.url.value(), "http://other/mcp", "hiding keeps the draft"); tp.settings.close(cx); tp.settings.open(cx); assert.notEqual(tp.settings.url.value(), "http://other/mcp", "Close drops it");
+tp.settings.token.set_value("abc"); tp.cfg = { ...tp.cfg, hasTokenCommand: true, tokenCmd: "op read x" }; tp.settings.saveToken(cx); await new Promise((r) => setTimeout(r, 10));
+assert.match(tp.settings.status.text, /own tokenCommand/, "a custom tokenCommand is not replaced"); tp.settings.token.set_value("");
+const keep = tp.client; tp.client = null; tp.settings.close(cx); assert.equal(tp.settingsOpen, true, "cannot leave Settings while there is no working client"); tp.client = keep; tp.settings.close(cx); assert.equal(tp.settingsOpen, false);
+tp.key({ key: "down", modifiers: {} }, cx);
+
 console.log("smoke ok · rows rendered:", (await load("node_modules/gpui-base/index.js")).calls?.rows);

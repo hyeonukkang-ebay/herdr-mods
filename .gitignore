@@ -1,4 +1,6 @@
-mods/vdi-fs/gpui-kit.d.ts
-mods/vdi-fs/jsconfig.json
+mods/*/gpui-kit.d.ts
+mods/*/jsconfig.json
+mods/*/test/gpui-kit.d.ts
+mods/*/test/jsconfig.json
 node_modules/
 .DS_Store

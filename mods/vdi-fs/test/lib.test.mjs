@@ -1,6 +1,6 @@
 // node test/lib.test.mjs — no network, no company data.
 import assert from "node:assert/strict";
-import { ancestors, buildMarks, findMatches, filterDiff, markOf, statusSignature, explainError, parseOutline, touchRecent, togglePin } from "../lib.js";
+import { ancestors, buildMarks, findMatches, filterDiff, markOf, statusSignature, explainError, parseOutline, touchRecent, togglePin, rootLabels } from "../lib.js";
 
 assert.deepEqual(ancestors("a/b/c.js"), ["a", "a/b"]);
 assert.deepEqual(ancestors("top.js"), []);
@@ -116,10 +116,12 @@ console.log("gap ok");
 
 // explainError: actionable text for the common failures, unknown errors untouched
 assert.match(explainError("curl failed (7): x"), /VPN/); assert.match(explainError("HTTP 401"), /token/); assert.match(explainError("HTTP 404"), /\/mcp/);
-assert.match(explainError("path is outside the sandbox"), /roots/); assert.equal(explainError("something odd"), "something odd");
+assert.match(explainError("path is outside the sandbox"), /Settings/); assert.equal(explainError("something odd"), "something odd");
 // parseOutline: header line and unknown lines are skipped
 assert.deepEqual(parseOutline("// Outline: X\nL  14  [class]  public class A\nL 8 [fn]  f()\nnoise"), [{ line: 14, kind: "class", text: "public class A" }, { line: 8, kind: "fn", text: "f()" }]);
 assert.deepEqual(parseOutline(""), []);
 // recent / pins
 assert.deepEqual(touchRecent(["a", "b", "c"], "b"), ["b", "a", "c"]); assert.deepEqual(touchRecent(undefined, "x"), ["x"]); assert.equal(touchRecent(["a", "b", "c"], "d", 3).length, 3);
 assert.deepEqual(togglePin(["a"], "b"), ["a", "b"]); assert.deepEqual(togglePin(["a", "b"], "a"), ["b"]);
+// tab titles: last segment when unique, else the whole path
+assert.deepEqual(rootLabels(["A", "B/Front", "C/Front", "D/Web"]), { A: "A", "B/Front": "B/Front", "C/Front": "C/Front", "D/Web": "Web" });

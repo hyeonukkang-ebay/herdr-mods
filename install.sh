@@ -16,10 +16,11 @@ YES=""
 
 die() { echo "error: $*" >&2; exit 1; }
 ask() { local a; [ -t 0 ] || return 1; read -r -p "$1 [y/N] " a; [[ $a == [yY]* ]]; }
-version() { sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1/mod.json" 2>/dev/null | head -1; }
+version() { sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1/mod.json" 2>/dev/null | head -1 || true; }
 mods() { for d in "$ROOT"/mods/*/; do [ -f "$d/mod.json" ] && basename "$d"; done; return 0; }
 managed() { [ -f "$APP/mods/$1/$MARK" ]; }
-changelog() { awk -v v="$2" '$0 ~ "^## "v"([ (]|$)" {f=1; next} /^## /{f=0} f' "$ROOT/mods/$1/CHANGELOG.md" 2>/dev/null | sed '/./,$!d'; }
+# every release newer than the installed one ($2), newest first; the Unreleased section is skipped
+changelog() { awk -v old="$2" '/^## Unreleased/{skip=1; next} /^## /{skip=0; if ($0 ~ "^## " old "( |$)") exit; print; next} !skip' "$ROOT/mods/$1/CHANGELOG.md" 2>/dev/null | sed '/./,$!d' || true; }
 
 [ "$(uname)" = Darwin ] || die "macOS only"
 [ -d "$APP" ] || die "herdr-app home not found: $APP (start herdr-app once, or set HERDR_APP_HOME)"
@@ -64,7 +65,7 @@ cmd_update() {
     managed "$n" || continue
     r=$(version "$ROOT/mods/$n"); i=$(version "$APP/mods/$n")
     [ "$r" != "$i" ] || continue
-    any=1; echo "== $n $i -> $r"; changelog "$n" "$r"
+    any=1; echo "== $n $i -> $r"; changelog "$n" "$i"
     install_one "$n"
   done
   [ -n "$any" ] || echo "everything is up to date"
@@ -80,6 +81,7 @@ cmd_uninstall() {
   done
 }
 
+main() {
 cmd=${1:-help}; shift || true
 args=(); for a in "$@"; do [ "$a" = "-y" ] && YES=1 || args+=("$a"); done
 case "$cmd" in
@@ -89,3 +91,6 @@ case "$cmd" in
   uninstall) [ ${#args[@]} -gt 0 ] || die "usage: ./install.sh uninstall <mod>..."; cmd_uninstall "${args[@]}" ;;
   *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
+}
+# bash reads a script while it runs and `update` pulls new files: everything is in functions and the last line exits before any new text is read
+main "$@"; exit $?

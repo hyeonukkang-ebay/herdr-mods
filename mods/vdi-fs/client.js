@@ -33,6 +33,7 @@ export function createClient({ exec, url, tokenCmd = ENV_TOKEN, timeoutMs = 3000
 
   async function callResult(name, args) {
     if (!READ_ONLY.has(name)) throw new Error(`vdi-fs: ${name} is not allowed (read-only client)`);
+    if (!/^https?:\/\/\S+$/i.test(url ?? "")) throw new Error("The server URL must start with http:// or https:// (see Settings).");   // also keeps curl from reading it as an option
     const body = JSON.stringify({
       jsonrpc: "2.0",
       id: ++id,

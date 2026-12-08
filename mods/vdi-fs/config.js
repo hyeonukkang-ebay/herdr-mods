@@ -10,26 +10,43 @@ import { ENV_TOKEN } from "./client.js";
 
 const DEFAULT_EXCLUDE = ["bin/**", "obj/**", "packages/**", "node_modules/**", ".git/**", ".vs/**", "*.min.js", "*.dll", "*.pdb", "*.png", "*.jpg", "*.gif", "*.zip"];
 
+/** Folder paths as written in vdi-fs.json: trimmed, no leading or trailing slash, no empty or repeated entries. */
+export const cleanRoots = (list) => [...new Set((Array.isArray(list) ? list : []).filter((r) => typeof r === "string")
+  .map((r) => r.trim().replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/^\/+|\/+$/g, "")).filter((r) => r && !r.split("/").some((s) => s === "." || s === "..")))];
+
+/** A git ref we are willing to put into a diff target: no leading dash (an option), no spaces or odd characters. */
+export const validRef = (r) => typeof r === "string" && /^[A-Za-z0-9._\/~^@{}-]+$/.test(r) && !r.startsWith("-");
+
 export async function loadConfig({ exec, readTextFile, appHome }) {
   let j = {}, badJson = null;
   try { const file = await readTextFile(`${appHome()}/vdi-fs.json`); if (file) j = JSON.parse(file); } catch (e) { badJson = String(e?.message ?? e); }
   const env = await exec("zsh", ["-c", 'printf "%s" "$VDI_FS_URL"']).catch(() => null);
-  const url = ((env?.stdout ?? "").trim() || String(j.url ?? "").trim());
+  const envUrl = (env?.stdout ?? "").trim(), url = envUrl || String(j.url ?? "").trim();
   const tokenCmd = String(j.tokenCommand ?? "").trim() || ENV_TOKEN;
   // exit code only: the token itself does not come back to this process
   const tokenOk = (await exec("zsh", ["-c", `[ -n "$(${tokenCmd})" ]`]).catch(() => null))?.code === 0;
   const missing = [!url && 'server URL (VDI_FS_URL, or "url" in vdi-fs.json)', !tokenOk && `token (${j.tokenCommand ? "tokenCommand printed nothing" : 'VDI_FS_TOKEN, or "tokenCommand" in vdi-fs.json'})`].filter(Boolean);
   return {
-    url, tokenCmd, missing, badJson,
-    roots: j.roots ?? [], indexRoots: j.indexRoots ?? [], pollSeconds: Math.max(3, Number(j.pollSeconds) || 5),
-    baseRef: j.baseRef || "origin/master", prompts: j.prompts ?? {}, grepExclude: j.grepExclude ?? DEFAULT_EXCLUDE,
+    url, urlFromEnv: Boolean(envUrl), tokenCmd, hasTokenCommand: Boolean(j.tokenCommand), missing, badJson,
+    roots: cleanRoots(j.roots), indexRoots: j.indexRoots ?? [], pollSeconds: Math.max(3, Number(j.pollSeconds) || 5),
+    baseRef: validRef(j.baseRef) ? j.baseRef : "origin/master", prompts: j.prompts ?? {}, grepExclude: j.grepExclude ?? DEFAULT_EXCLUDE,
   };
 }
 
 /** One line telling the user what to fix, or null when the settings are complete. */
-export function configProblem(cfg, home) {
-  if (cfg.badJson) return `${home}/vdi-fs.json is not valid JSON (${cfg.badJson}). Fix it, then press refresh.`;
-  if (cfg.missing.length) return `Missing ${cfg.missing.join(" and ")}. Run install.sh again, or see README.md. Then press refresh.`;
-  if (!cfg.roots.length) return `Add "roots" (vdi-fs folder names, one tab each) to ${home}/vdi-fs.json, then press refresh.`;
+export function configProblem(cfg, home) {   // home: where vdi-fs.json lives (shown when it is broken)
+  if (cfg.badJson) return `${home}/vdi-fs.json is not valid JSON (${cfg.badJson}). Fix it by hand, then press refresh.`;
+  if (cfg.missing.length) return `Missing ${cfg.missing.join(" and ")}. Fill them in on the Settings screen (sliders icon).`;
+  if (!cfg.roots.length) return "Add at least one folder (one tab each) on the Settings screen (sliders icon).";
   return null;
+}
+
+/** Writes some keys of vdi-fs.json and keeps every other key. A value of undefined, null or "" removes the key.
+ *  writeTextFile refuses when the file changed since it was read, so a hand edit made meanwhile is never overwritten. */
+export async function saveConfig({ readTextFile, writeTextFile, appHome }, patch) {
+  const path = `${appHome()}/vdi-fs.json`, text = await readTextFile(path);
+  let obj = {};
+  if (text) { try { obj = JSON.parse(text); } catch { obj = null; } if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error(`${path} is not a valid JSON object. Fix it by hand first; nothing was written.`); }
+  for (const [k, v] of Object.entries(patch)) { if (v === undefined || v === null || v === "") delete obj[k]; else obj[k] = v; }
+  await writeTextFile(path, JSON.stringify(obj, null, 2) + "\n", text);
 }

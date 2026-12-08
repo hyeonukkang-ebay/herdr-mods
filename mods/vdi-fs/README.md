@@ -5,13 +5,15 @@ Read-only source tree, file viewer and git diff viewer for a Windows VDI that ru
 Source never touches the disk of this machine; every view is rendered from memory.
 
 ## Install
-Run `./install.sh install vdi-fs` from the repository root (see its README). By hand:
-1. Copy this folder to `~/.config/herdr-app/mods/vdi-fs/`.
-2. Create `~/.config/herdr-app/vdi-fs.json` from `vdi-fs.example.json`: `url` = the vdi-fs MCP endpoint, `roots` = vdi-fs paths, one tab each (the VDI sandbox top-level folders; names need not match any local folder), `pollSeconds` (default 5, min 3) = change polling.
-3. Token, never in a file of this repository: either `"tokenCommand"` in `vdi-fs.json` (a shell command that prints it, for example a macOS Keychain lookup), or `export VDI_FS_TOKEN=…` where the Herdr app can see it (`~/.zshenv`, mode 600; restart Herdr after changing it). `VDI_FS_URL` in the environment wins over `url`.
-4. Check: `herdr-app check ~/.config/herdr-app/mods/vdi-fs`.
+Run `./install.sh install vdi-fs` from the repository root (see its README), add the key to `keys.json`, open vdi-fs: the **Settings** screen opens by itself and asks for the server URL, the token and your folders. By hand: copy this folder to `~/.config/herdr-app/mods/vdi-fs/` and check it with `herdr-app check ~/.config/herdr-app/mods/vdi-fs`.
 
-The token is handed to `curl` through a shell (header file via process substitution), so it never appears in a process list. If a setting is missing or wrong, the tree explains what to fix; the refresh icon re-reads the settings.
+## Settings (sliders icon in the header)
+- **Server**: URL (`VDI_FS_URL` in the environment wins over it), token, **Test connection** (lists the top-level folders, so a wrong URL, VPN or token shows at once).
+- **Token**: typed into a hidden field and stored in the **macOS Keychain**. It is never written to a file or shared state and never appears in a process list (it is fed to `security -i` through stdin from a private temporary file that is deleted at once). The field stays empty afterwards; leave it empty to keep the stored token. Characters outside letters, digits and `. _ ~ + / = -` are refused: use `security add-generic-password -U -s herdr-vdi-fs -a $(id -un) -w` for those.
+- **Folders** (one tab each): **Browse…** the server from its top level down to any sub-folder and press *Use this folder*, or type a path and press *Add* (checked against the server). Any folder works, also a sub-folder of a repository (`Qoo10DevJP/Front`): the repository is found from it. ▲ ▼ reorder, ✕ remove. A tab is titled with the last path segment (the whole path when two would collide).
+- **Behaviour**: poll seconds, the branch the Changes view compares with.
+- **Save** writes `vdi-fs.json` (other keys such as `prompts` or `grepExclude` are kept; a file you edited meanwhile is never overwritten) and reloads the tabs. The same file can be edited by hand; see the table below.
+- The token is the only secret. `vdi-fs.json` holds `url`, `roots` and `tokenCommand` (the Keychain lookup the Settings screen writes), no secret.
 
 ## Open
 - Add `"cmd-shift-h": "mod.open:vdi-fs"` to `keys.json` (any free key). It toggles a floating window.
