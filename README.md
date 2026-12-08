@@ -24,6 +24,27 @@ cd ~/herdr-mods && ./install.sh update
 - 이 스크립트가 설치한 mod에는 `.herdr-mods` 표시가 남아서, `update`는 표시가 있는 mod만 갱신합니다. herdr 기본 mod나 직접 만든 같은 이름의 mod는 `install`이 물어본 뒤 `backups/`로 옮기고 교체합니다(`-y`로 생략).
 - macOS 전용입니다(토큰을 Keychain에 두기 때문). 환경은 `HERDR_APP_HOME`으로 바꿀 수 있습니다(기본 `~/.config/herdr-app`).
 
+## 단축키
+**단축키는 mod와 함께 설치되지 않습니다.** `install.sh`는 mod 파일만 복사하므로, 키는 각자 `~/.config/herdr-app/keys.json`에 직접 추가해야 합니다. 같은 mod를 설치해도 `keys.json`이 다르면 키가 다릅니다.
+
+1. `keys.json`의 키 목록에 한 줄을 추가합니다. 이미 쓰는 키와 겹치지 않는 키를 고르세요(아래는 vdi-fs 기본 제안).
+   ```json
+   "cmd-shift-h": "mod.open:vdi-fs",
+   ```
+2. 저장 후 키를 누르면 floating 창이 열리고, 다시 누르면 닫힙니다(toggle).
+3. 키 없이 열려면 `herdr-app do mod.open:vdi-fs`, 오른쪽 pane으로 고정하려면 `herdr-app do pane.split --direction right --mod vdi-fs`를 씁니다. 창 헤더의 `⇥`도 같은 동작입니다.
+
+### vdi-fs 창 안의 키
+| 키 | 동작 |
+|---|---|
+| `↑` `↓` | Files 트리 이동 |
+| `→` `←` | 폴더 열기·닫기 |
+| `Enter` | 파일 열기, 폴더 토글 (필터 박스에서는 첫 결과 열기) |
+| `Alt+←` `Alt+→` | 파일 팝업에서 이전·다음 파일 |
+| `Shift+Enter` | 파일 검색에서 이전 일치로 이동 |
+
+그 밖의 화면 사용법은 [`mods/vdi-fs/README.md`](mods/vdi-fs/README.md)의 *Use* 절을 보세요. herdr 앱 기본 단축키는 `⌘/`(도움말)에서 볼 수 있습니다.
+
 ## 새 버전 배포 (관리자)
 1. `mods/<mod>/` 코드를 고치고, `mods/<mod>/CHANGELOG.md`의 `## Unreleased` 아래에 변경 내용을 씁니다.
 2. 배포:
