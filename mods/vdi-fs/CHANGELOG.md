@@ -3,6 +3,8 @@
 Newest first. Write the next release's notes under the Unreleased heading below; `scripts/release.sh` turns it into the version.
 
 ## Unreleased
+
+## 0.3.2 (2026-12-09)
 - File popup, diff views: **Select text** shows the diff as patch text in a read-only editor, so a drag selects it and Cmd+C copies it (**Colors** goes back). Search and line picking are off there.
 
 ## 0.3.1 (2026-12-08)
