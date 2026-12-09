@@ -25,7 +25,7 @@ export const vlist = (id, n, h, key, render) => { state.inList = true; let rows;
 `;
 stub("gpui-kit", `${builder}\nexport const div = make, svg = make; export class View {}`);
 stub("gpui-base", `${builder}
-export const v_flex = make, h_flex = make, Editor = { new: make }, Input = { new: make }, Scrollbar = { vertical: make };
+export const v_flex = make, h_flex = make, Editor = { new: make }, TextView = { markdown: make }, Input = { new: make }, Scrollbar = { vertical: make };
 export const EditorState = { new: (o) => ({ o, release() {}, selected_range: () => ({ start: 0, end: 5 }) }) };
 export const InputState = { new: () => { let v = ""; return { on() {}, value: () => v, set_value(x) { v = x; }, set_masked() {} }; } };
 export const v_virtual_list = vlist;
@@ -68,6 +68,14 @@ p.ask("change", "c", cx); assert.match(cx.clip.at(-1), /이 변경/);
 p.copy(p.refText(), "path:line", cx); assert.equal(cx.clip.at(-1), "Qoo10DevJP/Front/a.cs:3-5");
 p.query = "const"; p.runSearch(); assert.ok(p.matches.length >= 1, "search matches"); p.step(1); p.render(cx);
 p.query = ""; p.runSearch();
+assert.ok(p.drag(), "unified diff is drag-selectable"); const u1 = p.buildUnified(); assert.ok(u1.ranges.some((r) => r[2] === "add") && u1.md.startsWith("```"), "change ranges"); assert.equal(p.buildUnified(), u1, "cached");
+for (const [a, b, k] of u1.ranges) if (k === "add" || k === "del") assert.ok(u1.md.slice(a, b).split("\n").every((l) => l[0] === (k === "add" ? "+" : "-")), "range covers only its lines");
+p.query = "const"; const u2 = p.buildUnified(); for (const [a, b] of u2.hits) assert.equal(u2.md.slice(a, b).toLowerCase(), "const"); p.query = "";
+{ const rows = p.lists.urows, i = rows.findIndex((r) => r.kind === "add"), a = u1.starts[i];
+  p.buildUnified(); p.select({ text: "x", range: { start: a, end: u1.ends[i] } }, cx);
+  assert.deepEqual(p.range(), { from: rows[i].n, to: rows[i].n }, "selection gives its line"); assert.equal(p.codeOnly(), rows[i].text, "signs are dropped"); assert.match(p.refText(), new RegExp(`:${rows[i].n}$`));
+  p.select({ text: "x", range: { start: a + 3, end: u1.ends[i] } }, cx); assert.equal(p.codeOnly(), rows[i].text.slice(2), "a mid-line start keeps its text"); p.render(cx);
+  p.select(null, cx); assert.equal(p.range(), p.pick); }
 p.selectText = true; p.syncText(); assert.equal(p.kind(), "text"); assert.match(p.textCode.o.value, /^@@|\n[-+ ]/); p.render(cx);
 p.query = "const"; p.runSearch(); assert.equal(p.matches.length, 0, "no search in text view"); p.query = ""; p.runSearch();
 p.selectText = false; p.syncText(); assert.equal(p.kind(), "unified"); p.render(cx);

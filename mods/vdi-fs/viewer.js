@@ -2,7 +2,7 @@
 // or the whole file. Search highlights every match; click a line number to pick a line, then copy path:line or an
 // "ask the agent" prompt. Diffs are computed here from git_show/read_file because the server cuts git_diff at 8 KB.
 import { div } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState, InputState, Input, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
+import { v_flex, h_flex, Editor, EditorState, TextView, InputState, Input, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { exec, readTextFile, appHome, theme, settings, checking, shared, setShared, props, closeOverlay } from "herdr";
 import { createClient } from "./client.js";
 import { loadConfig, configProblem } from "./config.js";
@@ -17,6 +17,7 @@ const tint = (color, alpha) => hex(color, alpha) ?? color;
 const kindOf = (mode) => (mode === "file" ? "file" : "diff");
 const splitLines = (t) => (t === "" ? [] : t.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n"));
 const FOLD_STEP = 20;
+const MAX_DRAG_ROWS = 3000;   // a longer unified diff keeps the virtual list (fast, but no drag-select)
 const OUTLINE_EXT = new Set(["cs", "js", "mjs", "ts", "tsx", "jsx", "py", "rs"]);   // what the server's get_code_outline understands
 /** Width of a line in character cells (CJK counts double). */
 const vlen = (s) => { let n = 0; for (const ch of s) n += ch.codePointAt(0) > 0x2e80 ? 2 : 1; return n; };
@@ -32,6 +33,24 @@ function pairWords(pairs) {
   }
 }
 
+/** Lines as one Markdown code block, plus tint ranges (neighbours of one kind merge; "ctx" stays untinted) and search hits.
+ *  texts[i] is the raw code of line i (undefined for headers and folds); pre = characters before it (a diff sign). */
+function codeBlock(lines, kinds, texts, pre, query) {
+  const body = lines.join("\n"), fence = "`".repeat(Math.max(2, ...(body.match(/`+/g) ?? []).map((m) => m.length)) + 1);
+  const ranges = [], hits = [], starts = [], ends = []; let at = fence.length + 1;   // the first line starts after "```\n"
+  lines.forEach((line, i) => {
+    const end = at + line.length, last = ranges.at(-1);
+    starts.push(at); ends.push(end);
+    if (kinds[i] !== "ctx") { if (last && last[2] === kinds[i] && last[1] === at - 1) last[1] = end; else ranges.push([at, end, kinds[i]]); }
+    if (query && texts[i]) { let q = at + pre; for (const sg of segments(texts[i], query)) { if (sg.hit) hits.push([q, q + sg.text.length]); q += sg.text.length; } }
+    at = end + 1;
+  });
+  return { md: `${fence}\n${body}\n${fence}`, ranges, hits, starts, ends };
+}
+/** Index of the line that holds character offset `off` of a code block (starts is sorted). */
+const rowAt = (starts, off) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (starts[m] <= off) lo = m; else hi = m - 1; } return lo; };
+const foldText = (g) => `⋯ ${g.rest ?? "…"} unchanged lines`;
+
 export class ViewerPart {
   init(cx) {
     const v = this.view = props().view;
@@ -41,7 +60,7 @@ export class ViewerPart {
     this.prompts = { ...DEFAULT_PROMPTS, ...(v.prompts ?? {}) }; this.winRoot = v.winRoot ?? "";
     this.layout = shared(LAYOUT_KEY) === "unified" ? "unified" : "split";
     this.mode = v.mode ?? (this.hasDiff() ? this.layout : "file");
-    this.forceLines = false; this.selectText = false; this.pick = null; this.flash = null; this.hunkAt = -1;
+    this.forceLines = false; this.selectText = false; this.selLines = 0; this.pick = null; this.flash = null; this.hunkAt = -1;
     this.query = ""; this.matches = []; this.matchAt = 0; this.loading = true;
     this.reset();
     if (v.line) { this.pick = { from: v.line, to: v.line }; this.forceLines = true; this.mode = "file"; }
@@ -64,7 +83,7 @@ export class ViewerPart {
   }
 
   hasDiff() { return this.spec.kind !== "work" || Boolean(this.mark); }
-  reset() { this.gen = (this.gen ?? 0) + 1; this.diff = null; this.file?.code?.release(); this.textCode?.release(); this.textCode = null; this.file = null; this.notes = {}; this.warns = {}; this.at = {}; this.error = null; this.hunkAt = -1; this.matches = []; this.folds = new Map(); this.lists = null; this.xoff = { l: 0, r: 0 }; this.outline = null; }
+  reset() { this.gen = (this.gen ?? 0) + 1; this.diff = null; this.file?.code?.release(); this.textCode?.release(); this.textCode = null; this.clearSel(); this.file = null; this.notes = {}; this.warns = {}; this.at = {}; this.error = null; this.hunkAt = -1; this.matches = []; this.folds = new Map(); this.lists = null; this.xoff = { l: 0, r: 0 }; this.outline = null; }
   relOf(path) {
     const { root, repo } = this.view, abs = `${root}/${path}`;
     return repo && abs.startsWith(repo + "/") ? abs.slice(repo.length + 1) : path;
@@ -300,7 +319,7 @@ export class ViewerPart {
   setMode(mode, cx) {
     if (mode === this.mode) return;
     if (mode !== "file") { this.layout = mode; setShared(LAYOUT_KEY, mode); }
-    this.hunkAt = -1; this.mode = mode;
+    this.hunkAt = -1; this.mode = mode; this.clearSel();
     bg(cx, (cx) => this.show(mode, cx));
     cx.notify();
   }
@@ -347,7 +366,7 @@ export class ViewerPart {
 
   reveal() {
     const m = this.matches[this.matchAt];
-    if (m) this.handleFor(this.kind()).scroll_to_item(m.row, "center");
+    if (m && !this.drag()) this.handleFor(this.kind()).scroll_to_item(m.row, "center");
   }
 
   hunk(delta) {
@@ -379,6 +398,7 @@ export class ViewerPart {
 
   /** The lines to talk about: the picked ones, or the selection when the syntax-highlighted Editor is showing. */
   range() {
+    if (this.drag() && this.selRange) return this.selRange;
     if (this.kind() === "editor" && this.file?.code) {
       try {
         const { start, end } = this.file.code.selected_range(), body = this.file.body;
@@ -545,6 +565,59 @@ export class ViewerPart {
       .child(Scrollbar.vertical("vv-urows").viewport_from_layout().absolute().inset_0());
   }
 
+  /** True while the unified diff is drawn as selectable text (drag to select, Cmd+C to copy). */
+  drag() { return this.mode === "unified" && !this.textCode && Boolean(this.lists) && this.lists.urows.length <= MAX_DRAG_ROWS; }
+
+  /** The unified diff as one Markdown code block. Change colors and search hits are ranges over it, rebuilt only when the rows or the query change. */
+  buildUnified() {
+    const u = this.uv;
+    if (u && u.lists === this.lists && u.query === this.query) return u;
+    const rows = this.lists.urows, sign = { del: "-", add: "+" };
+    const lines = rows.map((r) => (r.gap ? foldText(r.gap) : r.head !== undefined ? r.head : (sign[r.kind] ?? " ") + r.text));
+    const kinds = rows.map((r) => (r.gap ? "gap" : r.head !== undefined ? "head" : r.kind));
+    this.clearSel();   // a new text has new offsets
+    return (this.uv = { lists: this.lists, query: this.query, ...codeBlock(lines, kinds, rows.map((r) => r.text), 1, this.query), seq: (u?.seq ?? 0) + 1 });
+  }
+
+  clearSel() { this.sel = null; this.selRange = null; this.selLines = 0; }
+
+  /** A drag selection settled (or cleared) in the unified text: remember it and the new-file lines it covers (used by path:line and the Ask buttons). */
+  select(sel, cx) {
+    this.clearSel();
+    const u = this.uv;
+    if (sel) {
+      this.sel = sel; this.selLines = sel.text.split("\n").length;
+      if (sel.range && u) {
+        const rows = this.lists.urows, a = rowAt(u.starts, sel.range.start), b = rowAt(u.starts, Math.max(sel.range.start, sel.range.end - 1)), ns = [];
+        for (let i = a; i <= b; i++) if (rows[i].n) ns.push(rows[i].n);
+        if (ns.length) this.selRange = { from: ns[0], to: ns.at(-1) };
+      }
+    }
+    cx.notify();
+  }
+
+  /** The selected code without the diff signs and without header / fold lines (a line selected from its middle is kept as picked). */
+  codeOnly() {
+    const u = this.uv, r = this.sel?.range;
+    if (!u || !r) return "";
+    const out = [];
+    for (let i = rowAt(u.starts, r.start), last = rowAt(u.starts, Math.max(r.start, r.end - 1)); i <= last; i++) {
+      if (this.lists.urows[i].text === undefined) continue;
+      const a = Math.max(r.start, u.starts[i]), b = Math.min(r.end, u.ends[i]);
+      out.push(u.md.slice(a === u.starts[i] ? a + 1 : a, b));
+    }
+    return out.join("\n");
+  }
+
+  /** Unified diff as selectable text: changes are tinted green/red, a drag selection uses the theme's selection color, and the bottom bar counts the selected lines. */
+  unifiedText(t, font) {
+    const u = this.buildUnified(), tone = { add: tint(t.ansi2, "30"), del: tint(t.ansi1, "30"), head: tint(t.ansi4, "22"), gap: tint(t.foreground, "10") };
+    let tv = TextView.markdown(`vv-ut-${this.gen}-${u.seq}`, u.md).selectable(true).on_selection_change((sel, cx) => this.select(sel, cx));
+    for (const [a, b, k] of u.ranges) tv = tv.highlight_range(a, b, tone[k]);
+    for (const [a, b] of u.hits) tv = tv.highlight_range(a, b, tint(t.ansi3, "88"));
+    return v_flex().id("vv-utext").flex_1().min_h(0).w_full().overflow_y_scrollbar().font_family(font.font_family).text_size(font.font_size).child(tv);
+  }
+
   /** The file as plain lines: used while searching or picking lines so they can be painted and scrolled to. */
   lineView(t, font) {
     const h = rowHeight(font), cur = this.matches[this.matchAt], lines = this.file.lines;
@@ -584,12 +657,12 @@ export class ViewerPart {
         .child(div().min_w(44).text_size(11).text_color(t.dim).text_center().child(`${this.index + 1}/${total}`))
         .child(button("vv-nf", "▶", t, (_e, cx) => this.go(1, cx), "Next file (Alt+→)"))))
       .when(this.hasDiff(), (el) => el.child(segmented("vv-mode", [{ key: "split", label: "Split" }, { key: "unified", label: "Unified" }, { key: "file", label: "File" }], this.mode === "file" ? "file" : this.layout, (k, cx) => this.setMode(k, cx), t)))
-      .when(diff && heads.length > 0 && !this.textCode, (el) => el.child(h_flex().gap(2).items_center().flex_none()
+      .when(diff && heads.length > 0 && !this.textCode && !this.drag(), (el) => el.child(h_flex().gap(2).items_center().flex_none()
         .child(button("vv-ph", "▲", t, (_e, cx) => { this.hunk(-1); cx.notify(); }, "Previous change"))
         .child(div().min_w(44).text_size(11).text_color(t.dim).text_center().child(this.hunkAt < 0 ? `${heads.length} chg` : `${this.hunkAt + 1}/${heads.length}`))
         .child(button("vv-nh", "▼", t, (_e, cx) => { this.hunk(1); cx.notify(); }, "Next change"))))
       .when(diff && (this.diff?.gaps.length ?? 0) > 0, (el) => el.child(button("vv-fold", this.allOpen() ? "Collapse" : "Expand all", t, (_e, cx) => this.toggleFolds(cx), "Show the whole file around the changes, or fold the unchanged parts again")))
-      .when(diff, (el) => el.child(button("vv-sel", this.selectText ? "Colors" : "Select text", t, (_e, cx) => { this.selectText = !this.selectText; this.syncText(); cx.notify(); }, this.selectText ? "Back to the colored diff" : "Show the diff as text: drag to select, Cmd+C to copy (search and line picking are off)")))
+      .when(diff && !this.drag(), (el) => el.child(button("vv-sel", this.selectText ? "Colors" : "Select text", t, (_e, cx) => { this.selectText = !this.selectText; this.syncText(); cx.notify(); }, this.selectText ? "Back to the colored diff" : "Show the diff as text: drag to select, Cmd+C to copy (search and line picking are off)")))
       .when(this.canOutline(), (el) => el.child(button("vv-outline", this.outline?.open ? "✕ Outline" : "☰ Outline", t, (_e, cx) => this.toggleOutline(cx), "Symbols of the working-tree file; type in the search box to filter, click one to jump")))
       .when(!diff, (el) => el.child(button("vv-lines", this.kind() === "editor" ? "Plain lines" : "Syntax", t, (_e, cx) => { this.forceLines = this.kind() === "editor"; this.runSearch(); cx.notify(); }, this.kind() === "editor" ? "Plain lines: click line numbers to pick lines" : "Syntax colors (select text to copy a range)")))
       .child(div().flex_1())
@@ -602,10 +675,12 @@ export class ViewerPart {
 
   /** path:line copy and the "ask the agent" prompts. Only paths and line numbers are copied, never code. */
   actions(t) {
-    const ref = this.refText(), flash = this.flash && this.flash !== "path" ? this.flash : null, shown = !this.pick && this.kind() === "editor" ? `${this.full()} (select text for a range)` : ref;
+    const ref = this.refText(), flash = this.flash && this.flash !== "path" ? this.flash : null, shown = !this.pick && (this.kind() === "editor" || this.drag()) ? `${this.full()} (select text for a range)` : ref;
     return h_flex().h(36).flex_none().px(10).gap(6).items_center().border_t(1).border_color(t.border).text_size(12)
       .child(div().id("vv-ref").flex_1().min_w(0).truncate().text_color(this.pick ? t.ansi3 : t.dim).tooltip("Click a line to pick it; click another to extend").child(shown))
       .when(Boolean(flash), (el) => el.child(div().flex_none().text_size(11).text_color(t.ansi2).child(`Copied · ${flash}`)))
+      .when(this.drag() && this.selLines > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.ansi4).child(`Selected ${this.selLines} line${this.selLines > 1 ? "s" : ""} · Cmd+C`)))
+      .when(this.drag() && Boolean(this.sel?.range), (el) => el.child(button("vv-code", "Copy code", t, (_e, cx) => this.copy(this.codeOnly(), "code", cx), "Copy the selection without the + / − signs and without @@ / fold lines")))
       .when(Boolean(winPath(this.winRoot, this.full())), (el) => el.child(button("vv-win", "Windows path", t, (_e, cx) => this.copy(winPath(this.winRoot, this.full()), "Windows path", cx), "Copy the path of this file on the VDI (Windows)")))
       .child(button("vv-cref", "Copy path:line", t, (_e, cx) => this.copy(this.refText(), "path:line", cx), "Copy the path and picked lines"))
       .child(button("vv-ex", "Ask: explain", t, (_e, cx) => this.ask("explain", "explain prompt", cx), "Copy a prompt that asks the agent to explain these lines"))
@@ -619,7 +694,7 @@ export class ViewerPart {
     const body = status ? div().flex_1().p(12).text_color(this.error ? t.ansi1 : t.dim).child(status)
       : this.outline?.open ? this.outlineView(t, font)
       : k === "text" ? Editor.new(this.textCode).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0)
-      : k === "split" ? this.splitView(t, font) : k === "unified" ? this.unifiedView(t, font) : k === "lines" ? this.lineView(t, font)
+      : k === "split" ? this.splitView(t, font) : k === "unified" ? (this.drag() ? this.unifiedText(t, font) : this.unifiedView(t, font)) : k === "lines" ? this.lineView(t, font)
       : Editor.new(this.file.code).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0);
     return v_flex().id("vdi-fs-view").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))

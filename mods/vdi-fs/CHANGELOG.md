@@ -3,6 +3,7 @@
 Newest first. Write the next release's notes under the Unreleased heading below; `scripts/release.sh` turns it into the version.
 
 ## Unreleased
+- Unified diff is now selectable text: drag to select, Cmd+C to copy (the `+`/`-` signs are part of the text). Changes stay tinted green/red, the selection keeps the theme color, the bottom bar shows `Selected N lines`. Search hits are painted; ▲▼ between matches/changes and clicking line numbers are off there, and a diff over 3000 rows keeps the old list view. The selected lines feed `Copy path:line` and the Ask buttons, and **Copy code** copies the selection without the signs and `@@` / fold lines. Split keeps its GitHub-style columns; use **Select text** there (a popup always opens in the colored view).
 
 ## 0.3.2 (2026-12-09)
 - File popup, diff views: **Select text** shows the diff as patch text in a read-only editor, so a drag selects it and Cmd+C copies it (**Colors** goes back). Search and line picking are off there.
